@@ -53,6 +53,11 @@ awake_init(){
 
     awake_readMode()
     SetTimer, awake_reassert, Off
+    ; 读配置只是把「上次是开着的」这个印象读回内存，系统那边其实从未收到过请求。
+    ; 不在这里补一次下发，开机 / 重启应用后的首次 Caps+F10 就会被当成
+    ; 从「全开」关到「全关」，而系统状态本来就没请求，于是一次按键毫无反应。
+    if(awake_isActive())
+        awake_apply()
     OnExit("awake_onExit")
     return
 }
@@ -429,6 +434,8 @@ awake_osdShow(title, sub, isOn){
         top:=areaTop
 
     Gui, AwakeOsd:Show, x%left% y%top% w%width% h%height% NA
+    ; Show 之后窗口才真实存在，此时设置才生效，否则 WS_EX_LAYERED 加不上
+    WinSet, Transparent, 240, ahk_id %awakeOsdHwnd%
     WinSet, Region, 0-0 w%width% h%height% R16-16, ahk_id %awakeOsdHwnd%
     SetTimer, awake_osdHide, -1800
     return
@@ -479,7 +486,8 @@ awake_osdInit(){
     Gui, AwakeOsd:Add, Text, vAwakeOsdTitle x36 y12 w600 +0x200 BackgroundTrans +HwndawakeOsdTitleHwnd
     Gui, AwakeOsd:Font, s9 w400 cB8B2CC, Microsoft YaHei UI
     Gui, AwakeOsd:Add, Text, vAwakeOsdSub x36 y50 w600 +0x200 BackgroundTrans +HwndawakeOsdSubHwnd
-    WinSet, Transparent, 240, ahk_id %awakeOsdHwnd%
+    ; 半透明必须等到窗口真正显示之后再加：窗口还没显示时 WinSet 会直接报错，
+    ; 而调用方（热键分支的 try）会把错误吞掉，首次按键就整个提示都不弹。见 awake_osdShow()。
     return
 }
 awake_osdHide:
