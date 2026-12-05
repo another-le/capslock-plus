@@ -193,7 +193,9 @@ return
 ; A hotkey can keep the CapsLock thread waiting after the physical key is released.
 #If CapsLock && GetKeyState("CapsLock", "P")
 
-LAlt::return
+LAlt::
+CapsLock2:=""
+return
 
 <!WheelUp::
 try

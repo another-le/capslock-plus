@@ -52,7 +52,8 @@ launchExternalApp(path, viaShell){
 }
 
 keyFunc_qbarExternalApp(){
-    global CLSets, CapsLock
+    global CLSets, CapsLock, CapsLock2
+    CapsLock2:=""
     KeyWait, CapsLock, T0.5
     if(!GetKeyState("CapsLock", "P"))
         CapsLock:=""

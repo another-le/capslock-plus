@@ -207,7 +207,10 @@ return
 ;      gosub, % keyset.caps_b_in_qbar
 ;  return
 
-/::sendinput {/}
+/::
+CapsLock2:=""
+sendinput {/}
+return
 #If
 
 

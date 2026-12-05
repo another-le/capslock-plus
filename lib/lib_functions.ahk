@@ -273,6 +273,10 @@ clipSaver(clipX)
 ;运行函数字符串，被运行的函数的参数只接收字符串，参数分割按 CSV 方式
 ; 最多支持3个参数
 runFunc(str){
+    global CapsLock2
+    ; 组合键一旦开始执行就清除单按 CapsLock 标记，避免函数内等待（KeyWait/ClipWait/Sleep）
+    ; 期间松开 CapsLock 时误触发大写锁定切换。
+    CapsLock2:=""
     ;如果只给了函数名，没有括号，当做是不传参直接调用函数
     if(!RegExMatch(Trim(str), "\)$"))
     {
