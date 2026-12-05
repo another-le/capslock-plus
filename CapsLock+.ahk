@@ -65,6 +65,8 @@ allowRunOnClipboardChange:=true
 #Include lib_winTransparent.ahk
 #Include lib_mouseSpeed.ahk
 #Include lib_awake.ahk
+#Include lib_imeSync.ahk
+#Include lib_trayGuard.ahk
 #Include lib_mouseGesture.ahk
 #Include lib_mathBoard.ahk
 #include lib_loadAnimation.ahk
@@ -75,6 +77,7 @@ allowRunOnClipboardChange:=true
 #include *i main.ahk
 
 #MaxHotkeysPerInterval 500
+#IfTimeout 50
 #NoEnv
 ;  #WinActivateForce
 Process Priority,,High
@@ -89,15 +92,34 @@ Capslock::
 ;ctrlZ:     Capslock+Z undo / redo flag
 ;Capslock:  Capslock 键状态标记，按下是1，松开是0
 ;Capslock2: 是否使用过 Capslock+ 功能标记，使用过会清除这个变量
+if(CapsLock)
+    return
 ctrlZ:=CapsLock2:=CapsLock:=1
 
 SetTimer, setCapsLock2, -300 ; 300ms 犹豫操作时间
 
 settimer, changeMouseSpeed, 50 ;暂时修改鼠标速度
+SetTimer, capsLockWatchdog, 150
+return
 
-KeyWait, Capslock
+<!Capslock::
+#Capslock::
+; 按下lalt+Capslock或win+Capslock时，同样启动 Capslock+ 功能
+if(CapsLock)
+    return
+CapsLock:=1
+CapsLock2:=""
+SetTimer, capsLockWatchdog, 150
+return
+
+*Capslock up::
+SetTimer, setCapsLock2, Off
+SetTimer, changeMouseSpeed, Off
+SetTimer, capsLockWatchdog, Off
+wasCapsLock2:=CapsLock2
 CapsLock:="" ;Capslock最优先置空，来关闭 Capslock+ 功能的触发
-if CapsLock2
+CapsLock2:=""
+if(wasCapsLock2)
 {
     if keyset.press_caps
     {
@@ -110,7 +132,6 @@ if CapsLock2
     }
     ; sendinput, {esc}
 }
-CapsLock2:=""
 
 ;
 if(winTapedX!=-1)
@@ -119,12 +140,22 @@ if(winTapedX!=-1)
 }
 return
 
-<!Capslock::
-#Capslock::
-; 按下lalt+Capslock或win+Capslock时，同样启动 Capslock+ 功能
-CapsLock:=1
-KeyWait, Capslock
-CapsLock:=""
+capsLockWatchdog:
+if(!CapsLock)
+{
+    SetTimer, capsLockWatchdog, Off
+    return
+}
+if(!GetKeyState("CapsLock", "P"))
+{
+    SetTimer, setCapsLock2, Off
+    SetTimer, changeMouseSpeed, Off
+    SetTimer, capsLockWatchdog, Off
+    CapsLock:=""
+    CapsLock2:=""
+    if(winTapedX!=-1)
+        winsSort(winTapedX)
+}
 return
 
 setCapsLock2:

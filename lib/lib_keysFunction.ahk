@@ -52,14 +52,25 @@ keyFunc_mouseSpeedDecrease(){
 }
 
 
+; 导航/编辑类按键使用 SendEvent + 零延迟，避免 SendInput 临时卸载键盘钩子
+; 导致 CapsLock 物理松开事件丢失而出现“长按卡死”。
+keyFunc_sendNav(keys){
+    oldDelay:=A_KeyDelay
+    oldDuration:=A_KeyDuration
+    SetKeyDelay, -1, -1
+    SendEvent, %keys%
+    SetKeyDelay, %oldDelay%, %oldDuration%
+    return
+}
+
 keyFunc_moveLeft(i:=1){
-    SendInput, {left %i%}
+    keyFunc_sendNav("{left " . i . "}")
     return
 }
 
 
 keyFunc_moveRight(i:=1){
-    SendInput, {right %i%}
+    keyFunc_sendNav("{right " . i . "}")
     Return
 }
 
@@ -69,12 +80,12 @@ keyFunc_moveUp(i:=1){
     if(WinActive("ahk_id" . GuiHwnd))
     {
         ControlFocus, , ahk_id %LV_show_Hwnd%
-        SendInput, {Up %i%}
+        keyFunc_sendNav("{Up " . i . "}")
         Sleep, 5
         ControlFocus, , ahk_id %editHwnd%
     }
     else
-        SendInput,{up %i%}
+        keyFunc_sendNav("{up " . i . "}")
     Return
 }
 
@@ -84,36 +95,36 @@ keyFunc_moveDown(i:=1){
     if(WinActive("ahk_id" . GuiHwnd))
     {
         ControlFocus, , ahk_id %LV_show_Hwnd%
-        SendInput, {Down %i%}
+        keyFunc_sendNav("{Down " . i . "}")
         Sleep, 5
         ControlFocus, , ahk_id %editHwnd%
     }
     else
-        SendInput,{down %i%}
+        keyFunc_sendNav("{down " . i . "}")
     Return
 }
 
 
 keyFunc_moveWordLeft(i:=1){
-    SendInput,^{Left %i%}
+    keyFunc_sendNav("^{Left " . i . "}")
     Return
 }
 
 
 keyFunc_moveWordRight(i:=1){
-    SendInput,^{Right %i%}
+    keyFunc_sendNav("^{Right " . i . "}")
     Return
 }
 
 
 keyFunc_backspace(){
-    SendInput,{backspace}
+    keyFunc_sendNav("{backspace}")
     Return
 }
 
 
 keyFunc_delete(){
-    SendInput,{delete}
+    keyFunc_sendNav("{delete}")
     Return
 }
 
@@ -157,25 +168,25 @@ keyFunc_translate(){
 
 
 keyFunc_end(){
-    SendInput,{End}
+    keyFunc_sendNav("{End}")
     Return
 }
 
 
 keyFunc_home(){
-    SendInput,{Home}
+    keyFunc_sendNav("{Home}")
     Return
 }
 
 
 keyFunc_moveToPageBeginning(){
-    SendInput, ^{Home}
+    keyFunc_sendNav("^{Home}")
     Return
 }
 
 
 keyFunc_moveToPageEnd(){
-    SendInput, ^{End}
+    keyFunc_sendNav("^{End}")
     Return
 }
 
@@ -238,12 +249,12 @@ keyFunc_enterWherever(){
 }
 
 keyFunc_esc(){
-    SendInput, {Esc}
+    keyFunc_sendNav("{Esc}")
     Return
 }
 
 keyFunc_enter(){
-    SendInput, {Enter}
+    keyFunc_sendNav("{Enter}")
     Return
 }
 
@@ -295,11 +306,11 @@ keyFunc_pageUp(){
     if(WinActive("ahk_id" . GuiHwnd))
     {
         ControlFocus, , ahk_id %LV_show_Hwnd%
-        SendInput, {PgUp}
+        keyFunc_sendNav("{PgUp}")
         ControlFocus, , ahk_id %editHwnd%
     }
     else
-        SendInput, {PgUp}
+        keyFunc_sendNav("{PgUp}")
     return
 }
 
@@ -309,23 +320,23 @@ keyFunc_pageDown(){
     if(WinActive("ahk_id" . GuiHwnd))
     {
         ControlFocus, , ahk_id %LV_show_Hwnd%
-        SendInput, {PgDn}
+        keyFunc_sendNav("{PgDn}")
         ControlFocus, , ahk_id %editHwnd%
     }
     else
-        SendInput, {PgDn}
+        keyFunc_sendNav("{PgDn}")
     Return
 }
 
 ;页面向上移动一页，光标不动
 keyFunc_pageMoveUp(){
-    SendInput, ^{PgUp}
+    keyFunc_sendNav("^{PgUp}")
     return
 }
 
 ;页面向下移动一页，光标不动
 keyFunc_pageMoveDown(){
-    SendInput, ^{PgDn}
+    keyFunc_sendNav("^{PgDn}")
     return
 }
 
@@ -559,7 +570,8 @@ keyFunc_qbar(){
         DetectHiddenWindows, Off
         CLq()
     }
-    CapsLock:=1
+    if(GetKeyState("CapsLock", "P"))
+        CapsLock:=1
     return
 
     setCLqActive:
@@ -597,48 +609,48 @@ keyFunc_jumpPageBottom(){
 
 
 keyFunc_selectUp(i:=1){
-    SendInput, +{Up %i%}
+    keyFunc_sendNav("+{Up " . i . "}")
     return
 }
 
 
 keyFunc_selectDown(i:=1){
-    SendInput, +{Down %i%}
+    keyFunc_sendNav("+{Down " . i . "}")
     return
 }
 
 
 keyFunc_selectLeft(i:=1){
-    SendInput, +{Left %i%}
+    keyFunc_sendNav("+{Left " . i . "}")
     return
 }
 
 
 keyFunc_selectRight(i:=1){
-    SendInput, +{Right %i%}
+    keyFunc_sendNav("+{Right " . i . "}")
     return
 }
 
 
 keyFunc_selectHome(){
-    SendInput, +{Home}
+    keyFunc_sendNav("+{Home}")
     return
 }
 
 
 keyFunc_selectEnd(){
-    SendInput, +{End}
+    keyFunc_sendNav("+{End}")
     return
 }
 
 keyFunc_selectToPageBeginning(){
-    SendInput, +^{Home}
+    keyFunc_sendNav("+^{Home}")
     return
 }
 
 
 keyFunc_selectToPageEnd(){
-    SendInput, +^{End}
+    keyFunc_sendNav("+^{End}")
     return
 }
 
@@ -656,25 +668,25 @@ keyFunc_selectCurrentLine(){
 
 
 keyFunc_selectWordLeft(i:=1){
-    SendInput, +^{Left %i%}
+    keyFunc_sendNav("+^{Left " . i . "}")
     return
 }
 
 
 keyFunc_selectWordRight(i:=1){
-    SendInput, +^{Right %i%}
+    keyFunc_sendNav("+^{Right " . i . "}")
     return
 }
 
 ;页面移动一行，光标不动
 keyFunc_pageMoveLineUp(i:=1){
-    SendInput, ^{Up %i%}
+    keyFunc_sendNav("^{Up " . i . "}")
     return
 }
 
 
 keyFunc_pageMoveLineDown(i:=1){
-    SendInput, ^{Down %i%}
+    keyFunc_sendNav("^{Down " . i . "}")
     return
 }
 

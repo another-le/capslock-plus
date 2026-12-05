@@ -17,9 +17,45 @@ keyFunc_example1(){
   msgbox, example1
 }
 
+; Starts the external Qbar application and returns 0 on success.
+;
+; CapsLock+ runs elevated, so a plain Run would launch the external app as
+; administrator too - inherited from this process. That breaks apps which must
+; stay at normal integrity (e.g. iTunes.SMTC.exe stops publishing media
+; sessions), so an elevated CapsLock+ routes the launch through explorer.exe,
+; which always runs unelevated.
+;
+; viaShell asks the shell to do the launch instead. explorer.exe is not usable
+; when the app has to be summoned: it swallows the single-instance hand-off, so
+; the running instance never learns it should show its panel.
+launchExternalApp(path, viaShell){
+    if(viaShell)
+    {
+        try
+        {
+            ComObjCreate("Shell.Application").ShellExecute(path, "", "", "open", 1)
+            return 0
+        }
+        catch
+        {
+            ; fall through to a plain Run
+        }
+    }
+    if(A_IsAdmin)
+    {
+        Run, explorer.exe "%path%",, UseErrorLevel
+        return ErrorLevel
+    }
+    quotedPath:="""" . path . """"
+    Run, %quotedPath%,, UseErrorLevel
+    return ErrorLevel
+}
+
 keyFunc_qbarExternalApp(){
-    global CLSets
-    KeyWait, CapsLock
+    global CLSets, CapsLock
+    KeyWait, CapsLock, T0.5
+    if(!GetKeyState("CapsLock", "P"))
+        CapsLock:=""
     externalPath:=""
     if(IsObject(CLSets) && IsObject(CLSets.Global))
     {
@@ -43,33 +79,63 @@ keyFunc_qbarExternalApp(){
     SplitPath, externalPath, externalExeName
     StringLower, externalExeNameLower, externalExeName
     isListary:=externalExeNameLower="listary.exe"
+    ; Some launchers keep their panel window hidden while sitting in the tray
+    ; (Win顺 / WinShun, and most launcher-style apps). Their only way to be
+    ; summoned is to start the executable again: the new process sees the
+    ; running instance, asks it to show the panel, then exits by itself.
+    ; `WinActivate` cannot do that - it would only bring the app's *settings*
+    ; window to the front, which is exactly the "nothing happens" symptom.
+    ;
+    ; `qbarRelaunchSummon` in the [Global] section forces this behaviour for
+    ; any app (1 = on, 0 = off). Without it, well-known launchers are detected
+    ; by executable name.
+    isRelaunchSummon:=false
+    if(IsObject(CLSets) && IsObject(CLSets.Global))
+    {
+        relaunchSetting:=Trim(CLSets.Global.qbarRelaunchSummon)
+        if(relaunchSetting="1")
+            isRelaunchSummon:=true
+        else if(relaunchSetting="0")
+            isRelaunchSummon:=false
+        else
+            isRelaunchSummon:=InStr(",winshun.exe,", "," . externalExeNameLower . ",")>0
+    }
     if(isListary)
         selText:=getSelText()
-    Process, Exist, %externalExeName%
-    if(!ErrorLevel)
+
+    if(isRelaunchSummon)
     {
-        ; CapsLock+ runs elevated, so a plain Run would launch the external app
-        ; as administrator too - inherited from this process. That breaks apps
-        ; which must stay at normal integrity (e.g. iTunes.SMTC.exe stops
-        ; publishing media sessions). Route through explorer.exe, which always
-        ; runs unelevated, so the child lands at normal integrity.
-        if(A_IsAdmin)
-        {
-            Run, explorer.exe "%externalPath%",, UseErrorLevel
-            Sleep, 900
-        }
-        else
-        {
-            quotedExternalPath:="""" . externalPath . """"
-            Run, %quotedExternalPath%,, UseErrorLevel
-            Sleep, 300
-        }
-        if(ErrorLevel)
+        ; Always start the executable again, even while it is already running.
+        ; The throwaway instance detects the running one, asks it to show the
+        ; panel and quits - that hand-off is the only way to summon these
+        ; launchers, because their panel window is hidden while they sit in
+        ; the tray and `WinActivate` would only surface their settings window.
+        ; Process, Exist is not consulted on purpose: it is unreliable for
+        ; some of these apps and would skip the relaunch.
+        startError:=launchExternalApp(externalPath, true)
+        if(startError)
         {
             message:="The external application could not be started. Check its path."
             MsgBox, 0x40030, CapsLock+, %message%
             return
         }
+        Sleep, 400
+        WinWait, ahk_exe %externalExeName%, , 1.5
+        WinActivate, ahk_exe %externalExeName%
+        return
+    }
+
+    Process, Exist, %externalExeName%
+    if(!ErrorLevel)
+    {
+        startError:=launchExternalApp(externalPath, false)
+        if(startError)
+        {
+            message:="The external application could not be started. Check its path."
+            MsgBox, 0x40030, CapsLock+, %message%
+            return
+        }
+        Sleep, % A_IsAdmin ? 900 : 300
     }
     if(isListary)
     {

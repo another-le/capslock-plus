@@ -114,6 +114,9 @@ winPinSoundFile=
 ; Awake initial state: off (default); system only prevents sleep, the screen still follows the power plan; display keeps both the screen and the PC awake
 awakeMode=off
 
+; Keep IME Chinese/English conversion mode across window switches, 1 is yes, 0 is no (default)
+imeGlobalSync=0
+
 ;----------------------------------------------------------------
 ; ## Qbar searching command settings
 

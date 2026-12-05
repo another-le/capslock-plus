@@ -6,6 +6,8 @@
 
 CancelGesture:
     Hotkey, *Escape, CancelGesture, Off
+    mouseGesture_trailStop()  ; CapsLock+ : hide the overlay immediately, not one loop tick later.
+    mouseGesture_hintStop()   ; CapsLock+ : the preview belongs to the gesture that was cancelled.
     m_ExitLoop := true
 return
 
@@ -121,6 +123,23 @@ GestureKeyless:
         }
         else ; get current mouse position
             MouseGetPos, x, y
+
+        ; CapsLock+ : Windows silently drops a low-level mouse hook that answered
+        ; too slowly (LowLevelHooksTimeout), and touch and precision-touchpad
+        ; input makes that far more likely. The withheld *RButton Up then never
+        ; arrives, so the loop would keep running forever and leave the layered
+        ; trail painted on screen. Poll the physical button and finish the
+        ; gesture exactly like a real release instead of trusting the hook alone.
+        if (m_WaitForRelease && m_LastGestureKey != "" && !mouseGesture_buttonHeld(m_LastGestureKey))
+        {
+            m_EndX := x
+            m_EndY := y
+            if m_LastGestureKey = RButton
+                mouseGesture_lexRelease()  ; Freeze the previewed path like GestureKey_Up does.
+            G_ExitGesture()  ; Stops the trail, the hint and the Escape/wheel hotkeys.
+            m_WaitForRelease := false
+            break
+        }
 
         offsetX := x - lastX
         offsetY := y - lastY

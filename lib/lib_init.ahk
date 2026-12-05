@@ -1,5 +1,6 @@
 ﻿;~ 初始化段，也就是自动运行段，所有需要自动运行的代码放这里，然后放到程序最开头
-SetTimer, initAll, -400 ;等个100毫秒，等待其他文件的include都完成
+Suspend, On ;启动瞬间立刻挂起所有热键，避免加载前按键触发未初始化的钩子
+SetTimer, initAll, -1
 
 return
 
@@ -36,7 +37,9 @@ if(isLangChinese())
 
 gosub, settingsInit ;初始化设置
 awake_init()
+imeSync_init()
 settingsGui_init()
+trayGuard_init()
 mouseGesture_init()
 
 
@@ -47,7 +50,6 @@ setTimer, youdaoApiInit, -1 ;初始化翻译api
 gosub, getDefaultBrowser
 
 global needInitQ:=1 ;+q初始化标志位
-CLq() ;初始化+q
 
 setTimer, mouseSpeedInit, -1
 Suspend, Off
@@ -55,6 +57,19 @@ Suspend, Off
 if(loadingAnimation != "0")
 	gosub, hideLoading
 
+; 仅在使用内置 Qbar 时延迟后台预热图标，避免启动加载动画期间阻塞按键钩子；
+; 使用外部启动器（如 WinShun）时保留 needInitQ=1，切回内置模式再按需初始化。
+if(!(IsObject(CLSets) && IsObject(CLSets.Global)
+    && (CLSets.Global.qbarExternalApp="external" || CLSets.Global.qbarExternalApp="listary")))
+{
+    SetTimer, initQbarDeferred, -150
+}
+
+return
+
+initQbarDeferred:
+if(needInitQ)
+    CLq()
 return
 
 getDefaultBrowser:

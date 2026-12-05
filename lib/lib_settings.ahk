@@ -99,6 +99,7 @@ if(latestModifyTime!=settingsModifyTime)
     {
         winPinBorder_refreshSettings()
         mouseGesture_applySettings()
+        imeSync_refreshSettings()
         
         for key1 in setsChanges.Global
         {
@@ -293,27 +294,16 @@ return isChange
 globalSettings:
 ;  scriptNameNoSuffix:=RegExReplace(A_ScriptName , "i)(\.ahk|\.exe)$")
 ;----------auto start-------------
+; 开机自启统一交给「最高权限」的登录计划任务，不再使用启动文件夹快捷方式。
+; 启动文件夹的快捷方式只能普通权限启动，脚本会再自提权一次；用户确认 UAC 期间
+; 那个普通权限实例无法被关闭，#SingleInstance 就会弹出「无法关闭上一个实例」。
+; 所以这里始终删掉快捷方式，只同步计划任务的启用状态。
 autostartLnk:=A_StartupCommon . "\CapsLock+.lnk"
-if(CLsets.global.autostart) ;如果开启开机自启动
+IfExist, % autostartLnk
 {
-    IfExist, % autostartLnk
-    {
-        FileGetShortcut, %autostartLnk%, lnkTarget
-        if(lnkTarget!=A_ScriptFullPath)
-            FileCreateShortcut, %A_ScriptFullPath%, %autostartLnk%, %A_WorkingDir%
-    }
-    else
-    {
-        FileCreateShortcut, %A_ScriptFullPath%, %autostartLnk%, %A_WorkingDir%
-    }
+    FileDelete, %autostartLnk%
 }
-else
-{
-    IfExist, % autostartLnk
-    {
-        FileDelete, %autostartLnk%
-    }
-}
+autostart_taskApply(CLsets.global.autostart ? 1 : 0)
 
 if(CLsets.Global.allowClipboard!="0")
 	CLsets.Global.allowClipboard:=1
@@ -377,6 +367,197 @@ CLhotString()
     }
     
     return matchKey
+}
+
+;---------------------------------------------------------------------------
+; autostart_taskApply(enable) —— 把「开机自启」设置同步到登录计划任务
+; 计划任务以「最高权限 + 登录触发」运行，开机时直接提权启动，不再经过 UAC，
+; 因此不会出现「启动文件夹实例」与「自提权实例」并存的局面。
+; enable: 1 启用 / 0 禁用。普通权限下改不了计划任务，直接跳过。
+;---------------------------------------------------------------------------
+autostart_taskApply(enable)
+{
+    ;普通权限改不了计划任务，直接跳过（脚本提权运行，正常走不到这里）
+    if(!A_IsAdmin)
+        return
+    taskName:="CapsLock+"
+    taskFile:="C:\Windows\System32\Tasks\" . taskName
+    enable:=enable ? 1 : 0
+
+    ;先清掉历史上遗留的重复自启任务，否则开机会被两个任务各拉起一个实例
+    autostart_taskCleanupDuplicates()
+
+    if(!FileExist(taskFile))
+    {
+        if(enable)
+            autostart_taskRun(taskName, "create")
+        return
+    }
+    ;任务指向的脚本路径变了（脚本被移动或改名），重建一次，否则开机会静默失败
+    if(enable && !autostart_taskPathOk(taskName))
+    {
+        autostart_taskRun(taskName, "create")
+        return
+    }
+    ;状态已经一致就不动它，避免每次开机都闪一下控制台
+    if(autostart_taskIsEnabled(taskName)=enable)
+        return
+    autostart_taskRun(taskName, enable ? "enable" : "disable")
+    return
+}
+
+; 清理历史上遗留的重复自启任务
+; 曾经手工装过别的名字的登录任务（例如 \CapsLockPlus-Logon-cl），它会和本任务
+; 在同一个登录时刻各拉起一个实例，而两个都是提权进程、互相关不掉，
+; 于是每次都弹「无法关闭上一个实例」。这里把「登录触发 + 引用本脚本」的
+; 其它任务一并删掉；没有登录触发的任务（如手工建立的临时任务）不碰。
+autostart_taskCleanupDuplicates()
+{
+    tasksDir:="C:\Windows\System32\Tasks"
+    delFile:=A_Temp . "\CapsLock+_dups.txt"
+    FileDelete, %delFile%
+    Loop, Files, %tasksDir%\*, R
+    {
+        relativePath:=SubStr(A_LoopFilePath, StrLen(tasksDir)+2)
+        ;正牌任务本身绝不删
+        if(relativePath="CapsLock+")
+            continue
+        xmlText:=""
+        FileRead, xmlText, %A_LoopFilePath%
+        if(ErrorLevel)
+            continue
+        ;只处理登录时会自己跑起来的任务，手工临时任务不碰
+        if(!RegExMatch(xmlText, "i)<LogonTrigger>"))
+            continue
+        ;且必须确实引用本脚本，避免误伤无关任务
+        if(!RegExMatch(xmlText, "i)capslock.{0,3}\.ahk"))
+            continue
+        FileAppend, %relativePath%`n, %delFile%
+    }
+    if(!FileExist(delFile))
+        return
+    Loop, Read, %delFile%
+    {
+        if(A_LoopReadLine="")
+            continue
+        autostart_taskRun(A_LoopReadLine, "delete")
+    }
+    FileDelete, %delFile%
+    return
+}
+
+; 任务里记录的脚本路径是否就是当前这份脚本
+autostart_taskPathOk(taskName)
+{
+    xmlText:=""
+    FileRead, xmlText, C:\Windows\System32\Tasks\%taskName%
+    if(ErrorLevel)
+        return 1 ;读不到就不动它
+    return InStr(xmlText, A_ScriptFullPath) ? 1 : 0
+}
+
+; 判断计划任务当前是否启用：任务 XML 是 UTF-16，禁用时 Settings 里是 <Enabled>false</Enabled>
+autostart_taskIsEnabled(taskName)
+{
+    xmlText:=""
+    FileRead, xmlText, C:\Windows\System32\Tasks\%taskName%
+    if(ErrorLevel)
+        return 1 ;读不到就当它是启用的，避免误关用户的开机自启
+    return RegExMatch(xmlText, "<Enabled>\s*false\s*</Enabled>") ? 0 : 1
+}
+
+; 用临时 cmd 调 schtasks：绕开 AHK 与 cmd 之间多层的引号转义
+autostart_taskRun(taskName, action)
+{
+    q:=Chr(34) ;一个双引号
+    xmlFile:=A_Temp . "\CapsLock+_autostart_task.xml"
+    if(action="create")
+    {
+        ;用完整 XML 建任务：/SC ONLOGON 的默认配置会在电池供电时拒绝启动，
+        ;而 XML 能保留“不限运行时长、忽略重复实例、电池下也启动”这些设置。
+        xmlText:=autostart_taskXmlText()
+        if(xmlText="")
+            return
+        FileDelete, %xmlFile%
+        FileAppend, %xmlText%, %xmlFile%, UTF-16
+        if(ErrorLevel)
+            return
+        cmdLine:="schtasks /Create /TN " . q . taskName . q . " /XML " . q . xmlFile . q . " /F"
+    }
+    else if(action="enable")
+        cmdLine:="schtasks /Change /TN " . q . taskName . q . " /ENABLE"
+    else if(action="delete")
+        cmdLine:="schtasks /Delete /TN " . q . taskName . q . " /F"
+    else
+        cmdLine:="schtasks /Change /TN " . q . taskName . q . " /DISABLE"
+
+    cmdFile:=A_Temp . "\CapsLock+_autostart.cmd"
+    FileDelete, %cmdFile%
+    cmdText:="@echo off" . "`r`n" . cmdLine . "`r`n"
+    FileAppend, %cmdText%, %cmdFile%
+    if(ErrorLevel)
+        return
+    RunWait, %ComSpec% /c "%cmdFile%",, Hide
+    FileDelete, %cmdFile%
+    FileDelete, %xmlFile%
+    return
+}
+
+; 生成计划任务 XML：最高权限 + 登录触发，等价于手工验证过的配置
+autostart_taskXmlText()
+{
+    ;用户标识沿用系统格式「域\用户名」
+    userId:=""
+    try
+    {
+        net:=ComObjCreate("WScript.Network")
+        userId:=net.UserDomain . "\" . net.UserName
+    }
+    if(userId="")
+        return ""
+
+    exePath:=A_IsCompiled ? A_ScriptFullPath : A_AhkPath
+    cmdArgs:=A_IsCompiled ? "" : Chr(34) . A_ScriptFullPath . Chr(34)
+
+    x:="<?xml version=""1.0"" encoding=""UTF-16""?>`r`n"
+    x.="<Task version=""1.3"" xmlns=""http://schemas.microsoft.com/windows/2004/02/mit/task"">`r`n"
+    x.="  <RegistrationInfo>`r`n"
+    x.="    <Description>CapsLock+ 开机自动启动（最高权限，避免自提权产生的双实例冲突）</Description>`r`n"
+    x.="    <URI>\CapsLock+</URI>`r`n"
+    x.="  </RegistrationInfo>`r`n"
+    x.="  <Principals>`r`n"
+    x.="    <Principal id=""Author"">`r`n"
+    x.="      <UserId>" . userId . "</UserId>`r`n"
+    x.="      <LogonType>InteractiveToken</LogonType>`r`n"
+    x.="      <RunLevel>HighestAvailable</RunLevel>`r`n"
+    x.="    </Principal>`r`n"
+    x.="  </Principals>`r`n"
+    x.="  <Settings>`r`n"
+    x.="    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>`r`n"
+    x.="    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>`r`n"
+    x.="    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>`r`n"
+    x.="    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>`r`n"
+    x.="    <RestartOnFailure>`r`n"
+    x.="      <Count>3</Count>`r`n"
+    x.="      <Interval>PT1M</Interval>`r`n"
+    x.="    </RestartOnFailure>`r`n"
+    x.="    <StartWhenAvailable>true</StartWhenAvailable>`r`n"
+    x.="    <UseUnifiedSchedulingEngine>true</UseUnifiedSchedulingEngine>`r`n"
+    x.="  </Settings>`r`n"
+    x.="  <Triggers>`r`n"
+    x.="    <LogonTrigger>`r`n"
+    x.="      <UserId>" . userId . "</UserId>`r`n"
+    x.="    </LogonTrigger>`r`n"
+    x.="  </Triggers>`r`n"
+    x.="  <Actions Context=""Author"">`r`n"
+    x.="    <Exec>`r`n"
+    x.="      <Command>" . exePath . "</Command>`r`n"
+    x.="      <Arguments>" . cmdArgs . "</Arguments>`r`n"
+    x.="      <WorkingDirectory>" . A_ScriptDir . "</WorkingDirectory>`r`n"
+    x.="    </Exec>`r`n"
+    x.="  </Actions>`r`n"
+    x.="</Task>`r`n"
+    return x
 }
 
 

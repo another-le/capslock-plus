@@ -286,6 +286,44 @@ mouseGesture_beginPress(){
     m_Gesture:=""
     m_GestureLength:=0
     mouseGestureMoved:=false
+    mouseGesture_buttonHeldReset()
+}
+
+mouseGesture_buttonHeldReset(){
+    global mouseGestureButtonWatch
+    ; Remember whether this press was ever reported as physically held. A device
+    ; that never reports the button must keep the old hook-only behaviour instead
+    ; of having its gestures ended after the first poll.
+    mouseGestureButtonWatch:={sawDown:mouseGesture_physicalDown("RButton"), misses:0}
+}
+
+mouseGesture_physicalDown(key){
+    return GetKeyState(key, "P") ? true : false
+}
+
+mouseGesture_buttonHeld(key){
+    global mouseGestureButtonWatch
+    ; The gesture loop must not depend on the *RButton Up hook alone. Windows
+    ; removes a low-level mouse hook that answers too slowly, and touch and
+    ; precision-touchpad input makes that much more likely; the withheld release
+    ; then never arrives and the layered trail stays painted on screen. Poll the
+    ; same physical state the OS uses. A device that cannot report the button at
+    ; all must never end a gesture early, so a release is only reported after the
+    ; button was actually seen held during this gesture.
+    if(!IsObject(mouseGestureButtonWatch))
+        mouseGesture_buttonHeldReset()
+    if(mouseGesture_physicalDown(key))
+    {
+        mouseGestureButtonWatch.sawDown:=true
+        mouseGestureButtonWatch.misses:=0
+        return true
+    }
+    if(!mouseGestureButtonWatch.sawDown)
+        return true
+    ; A single empty poll is not enough on a touch digitizer, which can skip a
+    ; frame while the finger is still down. Three consecutive misses are.
+    mouseGestureButtonWatch.misses+=1
+    return mouseGestureButtonWatch.misses<3
 }
 
 mouseGesture_captureTarget(){

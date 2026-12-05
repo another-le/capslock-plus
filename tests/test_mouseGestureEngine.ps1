@@ -1,4 +1,6 @@
-﻿param(
+﻿# Keep this file UTF-8 with BOM: Windows PowerShell reads it as ANSI otherwise,
+# which mangles the Chinese assertions below.
+param(
     [string]$AhkPath = 'C:\Program Files\AutoHotkey\AutoHotkey.exe'
 )
 
@@ -34,11 +36,21 @@ if ($adapter -notmatch 'if action = 8\s+SendEvent, \^\{PgDn\}' -or $adapter -not
 if ($adapter -notmatch 'if action = 3\s+SendInput, \^t\s+if action = 4') {
     throw 'New-tab gesture must only send Ctrl+T.'
 }
+# Windows removes a low-level mouse hook that answers too slowly, so the withheld
+# right-button-up never arrives. The loop must still poll the physical button and
+# treat that as a release; otherwise the layered trail stays painted on screen.
+if ($engine -notmatch 'if \(m_WaitForRelease && m_LastGestureKey != "" && !mouseGesture_buttonHeld\(m_LastGestureKey\)\)') {
+    throw 'A dropped right-button-up hook must not leave the gesture trail on screen.'
+}
+if ($engine -notmatch "CancelGesture:\n(?:\s+[^\n]*\n){1,4}\s+mouseGesture_trailStop\(\)") {
+    throw 'Escape must remove the gesture trail immediately.'
+}
 $functions = $functions.Replace('SendEvent, {RButton Down}', 'LexTest_Replay("down", 0, 0)').Replace('SendEvent, {RButton Up}', 'LexTest_Replay("up", 0, 0)')
 $functions = $functions.Replace('SendInput, % rule.value', 'LexTest_Shortcut(rule.value)')
 $functions = $functions.Replace('SendEvent, % rule.value', 'LexTest_Shortcut(rule.value)')
 $functions = $functions.Replace('SendInput, !{Left}', 'LexTest_Shortcut("!{Left}")').Replace('SendInput, !{Right}', 'LexTest_Shortcut("!{Right}")')
 $functions = $functions.Replace('if(!mouseGesture_activateTarget(targetHwnd))', 'if(!LexTest_ActivateTarget(targetHwnd))')
+$functions = $functions.Replace('return GetKeyState(key, "P") ? true : false', 'return LexTest_PhysicalDown(key)')
 $dispatchStart = $functions.IndexOf('mouseGesture_dispatch(){')
 $dispatchEnd = $functions.IndexOf('mouseGesture_lexTrailDraw(', $dispatchStart)
 $realDispatch = $functions.Substring($dispatchStart, $dispatchEnd - $dispatchStart)
@@ -159,6 +171,9 @@ mouseGesture_hintStop()
 mouseGestureTarget:=""
 mouseGestureDrawTrail:=false
 m_KeylessPrefix:="LexFixture"
+lexButtonDown:=true
+lexDropRelease:=false
+lexDroppedSteps:=0
 m_InitialTimeout:=0
 m_Timeout:=0
 cases:=[]
@@ -225,6 +240,27 @@ for _, caseIndex in keyedCases
     else
         LexTest_Assert(lexReplay.Length()=0, "keyed gesture must not also replay a right click")
 }
+; A low-level hook that Windows removed never delivers *RButton Up. The loop must
+; notice the physical release on its own and take the trail down with it, instead
+; of leaving a painted overlay on the desktop until the script is restarted.
+droppedTrailX:=A_ScreenWidth+300, droppedTrailY:=A_ScreenHeight+300
+mouseGestureDrawTrail:=true
+mouseGestureTarget:={process:"explorer.exe", hwnd:123, class:"CabinetWClass"}
+lexFixture:=[[droppedTrailX, droppedTrailY], [droppedTrailX-35, droppedTrailY], [droppedTrailX-70, droppedTrailY]]
+lexIndex:=1, lexCaptured:="", lexReplay:=[], lexIdleAge:=0
+lexButtonDown:=true, lexDroppedSteps:=0, lexDropRelease:=true
+m_Timeout:=0, m_InitialTimeout:=0, m_LowThreshold:=25
+m_GesturePrefix:="LexFixture"
+mouseGesture_beginPress()
+gosub GestureKey_Down
+Hotkey, *RButton Up, GestureKey_Up, Off
+LexTest_Assert(StrReplace(m_Gesture, "_")="L", "a dropped release still keeps the recognized path: " . StrReplace(m_Gesture, "_"))
+LexTest_Assert(lexCaptured="L", "a dropped release still performs the recognized action")
+LexTest_Assert(!m_WaitForRelease, "a dropped release must clear the held state instead of looping forever")
+LexTest_Assert(!mouseGestureState.trailVisible, "a dropped release must not leave the layered trail on screen")
+LexTest_Assert(lexDroppedSteps>0 && lexDroppedSteps<40, "the lost release was detected by polling the physical button")
+lexDropRelease:=false, lexButtonDown:=true, mouseGestureDrawTrail:=false
+mouseGesture_trailStop()
 mouseGestureTarget:={process:"explorer.exe", hwnd:123, class:"CabinetWClass"}
 lexFixture:=[[0,0],[0,30],[0,60],[-27,60]]
 lexIndex:=1, lexCaptured:="", lexIdleAge:=0
@@ -517,6 +553,22 @@ LexTest_ReadPointer(ByRef pointerX, ByRef pointerY){
 LexTest_Step(){
     global lexFixture, lexIndex, lexIdleAge, beginTimeout
     global m_WaitForRelease, m_EndX, m_EndY, m_LastGestureKey
+    global lexDropRelease, lexButtonDown, lexDroppedSteps
+    if(lexDropRelease)
+    {
+        ; Windows removed the low-level mouse hook that withholds the right
+        ; button, so the pointer freezes and *RButton Up never arrives even
+        ; though the button is physically released. Keep reporting the last
+        ; position and never clear m_WaitForRelease the way a real release does.
+        lexIndex:=lexFixture.Length()
+        LexTest_ReadPointer(m_EndX, m_EndY)
+        lexDroppedSteps++
+        if(lexDroppedSteps>40)
+            LexTest_Assert(false, "a lost right-button-up hook must not leave the gesture trail on screen")
+        if(lexDroppedSteps>6)
+            lexButtonDown:=false
+        return
+    }
     lexIndex++
     if(lexIndex>=lexFixture.Length())
     {
@@ -528,6 +580,11 @@ LexTest_Step(){
             mouseGesture_lexRelease()
         m_WaitForRelease:=false
     }
+}
+
+LexTest_PhysicalDown(key){
+    global lexButtonDown
+    return lexButtonDown
 }
 
 LexTest_Replay(kind, pointerX, pointerY){
@@ -574,21 +631,33 @@ $stdoutPath = Join-Path $taskTempRoot 'stdout.txt'
 $stderrPath = Join-Path $taskTempRoot 'stderr.txt'
 try {
     [IO.File]::WriteAllText($workerPath, $worker + "`n" + $functions + "`n" + $realDispatch + "`n" + $guiFunctions + "`n" + $qbarHelper + "`n" + $labels + "`n" + $guiLabels + "`n" + $fixtureCore, [Text.UTF8Encoding]::new($true))
-    $testProcess = Start-Process -FilePath $AhkPath -ArgumentList ('/ErrorStdOut "' + $workerPath + '"') -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
-    $null = $testProcess.Handle
+    # Start-Process drops ExitCode when output is redirected on Windows PowerShell,
+    # so drive the child through the .NET API to keep the pass/fail signal intact.
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = $AhkPath
+    $startInfo.Arguments = '/ErrorStdOut "' + $workerPath + '"'
+    $startInfo.UseShellExecute = $false
+    $startInfo.CreateNoWindow = $true
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+    $testProcess = New-Object System.Diagnostics.Process
+    $testProcess.StartInfo = $startInfo
+    $null = $testProcess.Start()
+    $outputTask = $testProcess.StandardOutput.ReadToEndAsync()
+    $errorsTask = $testProcess.StandardError.ReadToEndAsync()
     if (-not $testProcess.WaitForExit(15000)) {
-        Stop-Process -Id $testProcess.Id -Force
+        $testProcess.Kill()
         [void]$testProcess.WaitForExit(3000)
-        $partial = if(Test-Path -LiteralPath $stdoutPath){ [IO.File]::ReadAllText($stdoutPath) } else { '' }
-        throw "Isolated engine fixture timed out. $partial"
+        throw 'Isolated engine fixture timed out.'
     }
     $testProcess.WaitForExit()
-    $output = [IO.File]::ReadAllText($stdoutPath)
-    $errors = [IO.File]::ReadAllText($stderrPath)
+    $output = $outputTask.Result
+    $stderrText = $errorsTask.Result
+    $exitCode = $testProcess.ExitCode
     if ($output) { Write-Output $output.TrimEnd() }
-    if ($errors) { Write-Output $errors.TrimEnd() }
-    if ($testProcess.ExitCode -ne 0 -or $output -notmatch 'PASS: 18 gesture fixtures, 8 keyed fixtures') {
-        throw "Gesture regression failed (exit $($testProcess.ExitCode))."
+    if ($stderrText) { Write-Output $stderrText.TrimEnd() }
+    if ($exitCode -ne 0 -or $output -notmatch 'PASS: 18 gesture fixtures, 8 keyed fixtures') {
+        throw "Gesture regression failed (exit $exitCode)."
     }
 } finally {
     # Remove only the three known generated files, then the empty test directory.

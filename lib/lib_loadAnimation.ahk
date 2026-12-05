@@ -65,7 +65,7 @@ Gui, LoadingGui:Show, Center NA
 WinSet, Transparent, 230, ahk_id %LoadingGuiHwnd%
 charIndex:=1
 loadingCharMaxIndex:=LoadingChar._MaxIndex()
-SetTimer, changeLoadingChar, 250, 777   ;优先级777
+SetTimer, changeLoadingChar, 250
 return
 
 

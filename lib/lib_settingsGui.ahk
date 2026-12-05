@@ -30,7 +30,7 @@ settingsGui_show(){
     global settingsGuiPage
     global settingsGuiGestureEditorHwnd
     global SettingsNavGeneral, SettingsNavPin, SettingsNavQbar, SettingsNavHotkeys, SettingsNavPhrases, SettingsNavGestures
-    global SettingsGeneralTitle, SettingsGeneralDescription, SettingsAutostart, SettingsLoadingAnimation, SettingsAllowClipboard
+    global SettingsGeneralTitle, SettingsGeneralDescription, SettingsAutostart, SettingsLoadingAnimation, SettingsAllowClipboard, SettingsImeGlobalSync
     global SettingsMouseSpeedLabel, SettingsMouseSpeed, SettingsSchemeLabel, SettingsHotkeyScheme
     global SettingsHotkeysTitle, SettingsHotkeysDescription, SettingsHotkeysHint
     global SettingsPinTitle, SettingsPinDescription, SettingsPinColorLabel, SettingsPinColorPreview, SettingsPinColorEdit
@@ -109,6 +109,7 @@ settingsGui_show(){
         autostartLabel:="开机时自动启动 CapsLock+"
         loadingLabel:="启动时显示加载动画"
         clipboardLabel:="启用独立剪贴板"
+        imeGlobalSyncLabel:="切换窗口时保持输入法中英文状态不变"
         mouseSpeedLabel:="CapsLock + 左 Alt 临时鼠标速度"
         schemeLabel:="快捷键布局"
         schemeItems:="Capslox（推荐）|CapsLock+ 旧版"
@@ -168,6 +169,7 @@ settingsGui_show(){
         autostartLabel:="Start CapsLock+ when Windows starts"
         loadingLabel:="Show the loading animation at startup"
         clipboardLabel:="Enable independent clipboards"
+        imeGlobalSyncLabel:="Keep IME Chinese/English mode across windows"
         mouseSpeedLabel:="Temporary mouse speed for CapsLock + Left Alt"
         schemeLabel:="Hotkey layout"
         schemeItems:="Capslox (recommended)|Legacy CapsLock+"
@@ -220,13 +222,14 @@ settingsGui_show(){
     Gui, SettingsGui:Font, s9 w400 c68717D, Microsoft YaHei UI
     Gui, SettingsGui:Add, Text, x228 y70 w500 h24 vSettingsGeneralDescription BackgroundTrans, %generalDescription%
     Gui, SettingsGui:Font, s10 w400 c252A31, Microsoft YaHei UI
-    Gui, SettingsGui:Add, Checkbox, x228 y126 w420 h26 vSettingsAutostart, %autostartLabel%
-    Gui, SettingsGui:Add, Checkbox, x228 y172 w420 h26 vSettingsLoadingAnimation, %loadingLabel%
-    Gui, SettingsGui:Add, Checkbox, x228 y218 w420 h26 vSettingsAllowClipboard, %clipboardLabel%
+    Gui, SettingsGui:Add, Checkbox, x228 y126 w460 h26 vSettingsAutostart, %autostartLabel%
+    Gui, SettingsGui:Add, Checkbox, x228 y168 w460 h26 vSettingsLoadingAnimation, %loadingLabel%
+    Gui, SettingsGui:Add, Checkbox, x228 y210 w460 h26 vSettingsAllowClipboard, %clipboardLabel%
+    Gui, SettingsGui:Add, Checkbox, x228 y252 w460 h26 vSettingsImeGlobalSync, %imeGlobalSyncLabel%
     Gui, SettingsGui:Font, s10 w600 c252A31, Microsoft YaHei UI
-    Gui, SettingsGui:Add, Text, x228 y276 w350 h24 vSettingsMouseSpeedLabel BackgroundTrans, %mouseSpeedLabel%
+    Gui, SettingsGui:Add, Text, x228 y302 w350 h24 vSettingsMouseSpeedLabel BackgroundTrans, %mouseSpeedLabel%
     Gui, SettingsGui:Font, s10 w400 c252A31, Microsoft YaHei UI
-    Gui, SettingsGui:Add, DropDownList, x228 y308 w150 vSettingsMouseSpeed, 1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20
+    Gui, SettingsGui:Add, DropDownList, x228 y334 w150 vSettingsMouseSpeed, 1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20
     ; 快捷键设置页
     Gui, SettingsGui:Font, s18 w600 c20242B, Microsoft YaHei UI
     Gui, SettingsGui:Add, Text, x226 y28 w510 h36 vSettingsHotkeysTitle BackgroundTrans, %hotkeysTitle%
@@ -343,6 +346,7 @@ settingsGui_loadValues(){
     autostart:=0
     loadingAnimation:=1
     allowClipboard:=1
+    imeGlobalSync:=0
     mouseSpeed:=3
     hotkeyScheme:=1
     colorValue:="0, 173, 239"
@@ -361,6 +365,8 @@ settingsGui_loadValues(){
             loadingAnimation:=0
         if(CLSets.Global.allowClipboard="0")
             allowClipboard:=0
+        if(CLSets.Global.imeGlobalSync="1")
+            imeGlobalSync:=1
         if(CLSets.Global.mouseSpeed>=1 && CLSets.Global.mouseSpeed<=20)
             mouseSpeed:=CLSets.Global.mouseSpeed
         if(CLSets.Global.default_hotkey_scheme="capslock_plus")
@@ -405,6 +411,7 @@ settingsGui_loadValues(){
     GuiControl, SettingsGui:, SettingsAutostart, %autostart%
     GuiControl, SettingsGui:, SettingsLoadingAnimation, %loadingAnimation%
     GuiControl, SettingsGui:, SettingsAllowClipboard, %allowClipboard%
+    GuiControl, SettingsGui:, SettingsImeGlobalSync, %imeGlobalSync%
     GuiControl, SettingsGui:Choose, SettingsMouseSpeed, %mouseSpeed%
     GuiControl, SettingsGui:Choose, SettingsHotkeyScheme, %hotkeyScheme%
     GuiControl, SettingsGui:, SettingsPinColorEdit, %colorValue%
@@ -874,6 +881,8 @@ settingsGui_cleanupConfigDefaults(){
         IniDelete, CapsLock+settings.ini, Global, loadingAnimation
     if(CLSets.Global.allowClipboard="1")
         IniDelete, CapsLock+settings.ini, Global, allowClipboard
+    if(CLSets.Global.imeGlobalSync="0")
+        IniDelete, CapsLock+settings.ini, Global, imeGlobalSync
     if(CLSets.Global.mouseSpeed="3")
         IniDelete, CapsLock+settings.ini, Global, mouseSpeed
     if(CLSets.Global.default_hotkey_scheme="capslox")
@@ -930,7 +939,7 @@ settingsGui_cleanupConfigDefaults(){
 settingsGui_setPage(page){
     global settingsGuiPage
 
-    generalControls:="SettingsGeneralTitle|SettingsGeneralDescription|SettingsAutostart|SettingsLoadingAnimation|SettingsAllowClipboard|SettingsMouseSpeedLabel|SettingsMouseSpeed"
+    generalControls:="SettingsGeneralTitle|SettingsGeneralDescription|SettingsAutostart|SettingsLoadingAnimation|SettingsAllowClipboard|SettingsImeGlobalSync|SettingsMouseSpeedLabel|SettingsMouseSpeed"
     hotkeysControls:="SettingsHotkeysTitle|SettingsHotkeysDescription|SettingsSchemeLabel|SettingsHotkeyScheme|SettingsHotkeysHint"
     pinControls:="SettingsPinTitle|SettingsPinDescription|SettingsPinColorLabel|SettingsPinColorPreview|SettingsPinColorEdit|SettingsPinChooseColor|SettingsPinColorHint|SettingsPinSoundEnabled|SettingsPinSoundFileLabel|SettingsPinSoundFile|SettingsPinChooseSound|SettingsPinSoundDefaultHint"
     qbarControls:="SettingsQbarTitle|SettingsQbarDescription|SettingsQbarExternalAppLabel|SettingsQbarExternalApp|SettingsQbarExternalAppHint|SettingsQbarExternalPathLabel|SettingsQbarExternalPath|SettingsQbarChooseExternalPath|SettingsQbarExternalPathHint"
@@ -1132,7 +1141,7 @@ settingsGui_updateColorPreview(colorValue){
 }
 
 settingsGui_save(){
-    global CLSets, settingsGuiPage, SettingsAutostart, SettingsLoadingAnimation, SettingsAllowClipboard, SettingsMouseSpeed, SettingsHotkeyScheme
+    global CLSets, settingsGuiPage, SettingsAutostart, SettingsLoadingAnimation, SettingsAllowClipboard, SettingsImeGlobalSync, SettingsMouseSpeed, SettingsHotkeyScheme
     global SettingsPinColorEdit, SettingsPinSoundEnabled, SettingsPinSoundFile
     global SettingsQbarExternalApp, SettingsQbarExternalPath
     global SettingsGestureEnabled, SettingsGestureDrawTrail, SettingsGestureThreshold, SettingsGestureTimeout
@@ -1214,12 +1223,14 @@ settingsGui_save(){
     autostart:=SettingsAutostart ? 1 : 0
     loadingAnimation:=SettingsLoadingAnimation ? 1 : 0
     allowClipboard:=SettingsAllowClipboard ? 1 : 0
+    imeGlobalSync:=SettingsImeGlobalSync ? 1 : 0
     mouseSpeed:=SettingsMouseSpeed
     hotkeyScheme:=SettingsHotkeyScheme=2 ? "capslock_plus" : "capslox"
 
     settingsGui_writeGlobalValue("autostart", autostart, 0)
     settingsGui_writeGlobalValue("loadingAnimation", loadingAnimation, 1)
     settingsGui_writeGlobalValue("allowClipboard", allowClipboard, 1)
+    settingsGui_writeGlobalValue("imeGlobalSync", imeGlobalSync, 0)
     settingsGui_writeGlobalValue("mouseSpeed", mouseSpeed, 3)
     settingsGui_writeGlobalValue("default_hotkey_scheme", hotkeyScheme, "capslox")
     if(normalizedColor="00ADEF")
@@ -1246,6 +1257,7 @@ settingsGui_save(){
     CLSets.Global.autostart:=autostart
     CLSets.Global.loadingAnimation:=loadingAnimation
     CLSets.Global.allowClipboard:=allowClipboard
+    CLSets.Global.imeGlobalSync:=imeGlobalSync
     CLSets.Global.mouseSpeed:=mouseSpeed
     CLSets.Global.default_hotkey_scheme:=hotkeyScheme
     CLSets.Global.winPinBorderColor:=colorValue
@@ -1273,6 +1285,7 @@ settingsGui_save(){
     winPinBorder_refreshSettings()
     settingsGui_updateColorPreview(colorValue)
     mouseGesture_applySettings()
+    imeSync_refreshSettings()
     if(IsLabel("globalSettings"))
     {
         settingsTimerLabel:="globalSettings"
@@ -1538,6 +1551,7 @@ else
     GuiControl, SettingsGui:, SettingsAutostart, 0
     GuiControl, SettingsGui:, SettingsLoadingAnimation, 1
     GuiControl, SettingsGui:, SettingsAllowClipboard, 1
+    GuiControl, SettingsGui:, SettingsImeGlobalSync, 0
     GuiControl, SettingsGui:Choose, SettingsMouseSpeed, 3
 }
 GuiControl, SettingsGui:, SettingsGuiStatus,
