@@ -656,7 +656,22 @@ keyFunc_selectToPageEnd(){
 
 
 keyFunc_selectCurrentWord(){
-    keyFunc_sendTimedKeys("^{Left}+^{Right}")
+    global deleteSelectionClipboardActive
+    oldClipboard:=ClipboardAll
+    deleteSelectionClipboardActive:=true
+    Clipboard:=""
+    keyFunc_sendTimedKeys("^{Left}+^{Right}^{Insert}")
+    ClipWait, 0.1
+    if (!ErrorLevel)
+    {
+        selText:=Clipboard
+        if (RegExMatch(selText, "([ \t]+)$", m) && StrLen(m1) < StrLen(selText))
+            keyFunc_sendNav("+{Left " . StrLen(m1) . "}")
+    }
+    Clipboard:=oldClipboard
+    oldClipboard:=""
+    Sleep, 20
+    deleteSelectionClipboardActive:=false
     return
 }
 
