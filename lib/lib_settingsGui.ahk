@@ -11,6 +11,8 @@ global settingsGuiGestureEditorHwnd:=0
 global settingsGuiGestureBuiltinRows:=0
 global settingsGuiGestureBuiltinRules:=[]
 global settingsGuiGestureEditingBuiltin:=""
+global settingsGuiDesktopProfiles:=[]
+global settingsGuiUseGdiScaled:=false
 
 settingsGui_init(){
     global settingsGuiTrayLabel
@@ -21,15 +23,29 @@ settingsGui_init(){
     Menu, Tray, NoStandard
     Menu, Tray, Add, %settingsGuiTrayLabel%, settingsGuiOpenFromTray
     awake_buildTrayMenu()
+    desktopIcons_buildTrayMenu()
     Menu, Tray, Standard
     settingsGui_cleanupConfigDefaults()
+}
+
+settingsGui_openPage(page){
+    settingsGui_show()
+    settingsGui_setPage(page)
+    return
 }
 
 settingsGui_show(){
     global settingsGuiHwnd, SettingsNavGeneralHighlight, SettingsNavPinHighlight, SettingsNavQbarHighlight, SettingsNavHotkeysHighlight, SettingsNavPhrasesHighlight, SettingsNavGesturesHighlight
     global settingsGuiPage
+    global settingsGuiUseGdiScaled
     global settingsGuiGestureEditorHwnd
-    global SettingsNavGeneral, SettingsNavPin, SettingsNavQbar, SettingsNavHotkeys, SettingsNavPhrases, SettingsNavGestures
+    global SettingsNavGeneral, SettingsNavPin, SettingsNavQbar, SettingsNavHotkeys, SettingsNavPhrases, SettingsNavGestures, SettingsNavDesktop
+    global SettingsNavDesktopHighlight
+    global SettingsDesktopTitle, SettingsDesktopDescription, SettingsDesktopAutoMatch
+    global SettingsDesktopProfileLabel, SettingsDesktopProfileSelect, SettingsDesktopDeleteProfileBtn, SettingsDesktopSlotList
+    global SettingsDesktopSaveBtn, SettingsDesktopRestoreBtn, SettingsDesktopSetDefaultBtn, SettingsDesktopRenameBtn, SettingsDesktopDeleteBtn
+    global SettingsDesktopDetailLabel, SettingsDesktopZoomBtn, SettingsDesktopPreviewPic, SettingsDesktopPreviewEmpty, SettingsDesktopDetail
+    global settingsGuiStatusHwnd
     global SettingsGeneralTitle, SettingsGeneralDescription, SettingsAutostart, SettingsLoadingAnimation, SettingsAllowClipboard, SettingsImeGlobalSync
     global SettingsMouseSpeedLabel, SettingsMouseSpeed, SettingsSchemeLabel, SettingsHotkeyScheme
     global SettingsHotkeysTitle, SettingsHotkeysDescription, SettingsHotkeysHint
@@ -95,6 +111,21 @@ settingsGui_show(){
         gestureAddLabel:="新增"
         gestureEditLabel:="编辑"
         gestureDeleteLabel:="删除"
+        desktopLabel:="桌面布局"
+        desktopTitle:="桌面图标布局"
+        desktopDescription:="每种显示器/分辨率最多保存 3 套布局；Caps+F9 恢复 · Caps+Alt+F9 保存 · Caps+F11 切换。"
+        desktopAutoMatchLabel:="换显示器或改分辨率时自动恢复该档默认布局"
+        desktopProfileLabel:="显示器/分辨率档位"
+        desktopDeleteProfileBtnLabel:="删除档位"
+        desktopSlotColumns:="槽位|方案名称|图标数|保存时间|状态"
+        desktopSaveBtnLabel:="保存当前到此"
+        desktopRestoreBtnLabel:="恢复此布局"
+        desktopSetDefaultBtnLabel:="设为默认"
+        desktopRenameBtnLabel:="重命名"
+        desktopDeleteBtnLabel:="删除"
+        desktopDetailLabel:="布局预览（点击图片打开缩放视图）"
+        desktopZoomBtnLabel:="放大查看"
+        desktopPreviewEmptyLabel:="暂无预览图`n保存布局后自动生成"
         qbarLabel:="Qbar"
         qbarTitle:="Qbar"
         qbarDescription:="选择 CapsLock+Q 使用内置 Qbar，或绑定外部程序。"
@@ -155,6 +186,21 @@ settingsGui_show(){
         gestureAddLabel:="Add"
         gestureEditLabel:="Edit"
         gestureDeleteLabel:="Delete"
+        desktopLabel:="Desktop Layout"
+        desktopTitle:="Desktop Icon Layout"
+        desktopDescription:="Up to 3 layouts per display/resolution; Caps+F9 restore · Caps+Alt+F9 save · Caps+F11 switch."
+        desktopAutoMatchLabel:="Auto-restore default layout when display or resolution changes"
+        desktopProfileLabel:="Display / resolution profile"
+        desktopDeleteProfileBtnLabel:="Delete profile"
+        desktopSlotColumns:="Slot|Name|Icons|Saved at|Status"
+        desktopSaveBtnLabel:="Save to slot"
+        desktopRestoreBtnLabel:="Restore"
+        desktopSetDefaultBtnLabel:="Set default"
+        desktopRenameBtnLabel:="Rename"
+        desktopDeleteBtnLabel:="Delete"
+        desktopDetailLabel:="Layout preview (click image to zoom)"
+        desktopZoomBtnLabel:="Zoom"
+        desktopPreviewEmptyLabel:="No preview image yet`nSave layout to capture"
         qbarLabel:="Qbar"
         qbarTitle:="Qbar"
         qbarDescription:="Use the built-in Qbar or bind CapsLock+Q to an external app."
@@ -188,12 +234,17 @@ settingsGui_show(){
         advancedLabel:="Open advanced config"
     }
 
-    Gui, SettingsGui:New, +HwndsettingsGuiHwnd -MaximizeBox +MinimizeBox, %windowTitle%
+    ; DPI_AWARENESS_CONTEXT_UNAWARE_GDISCALED (-5)：让 Windows 用原生高 DPI 矢量渲染 GDI 字体和控件，
+    ; 即使从 1080p(100%) 切到 2880×1800(200%) 也保持字迹锐利且尺寸不缩水。
+    oldDpiCtx:=DllCall("user32\SetThreadDpiAwarenessContext", "Ptr", -5, "Ptr")
+    settingsGuiUseGdiScaled:=(oldDpiCtx != 0)
+    dpiOpt:=settingsGuiUseGdiScaled ? " -DPIScale" : ""
+    Gui, SettingsGui:New, +HwndsettingsGuiHwnd -MaximizeBox +MinimizeBox%dpiOpt%, %windowTitle%
     Gui, SettingsGui:Margin, 0, 0
-    Gui, SettingsGui:Color, F4F6F8
+    Gui, SettingsGui:Color, FFFFFF
 
     ; 左侧分类栏
-    Gui, SettingsGui:Add, Progress, x0 y0 w190 h520 Background20242B c20242B Disabled, 100
+    Gui, SettingsGui:Add, Progress, x0 y0 w190 h610 Background20242B c20242B Disabled, 100
     Gui, SettingsGui:Font, s15 w600 cFFFFFF, Microsoft YaHei UI
     Gui, SettingsGui:Add, Text, x20 y22 w150 h30 BackgroundTrans, CapsLock+
     Gui, SettingsGui:Font, s9 w400 c89919D, Microsoft YaHei UI
@@ -211,11 +262,13 @@ settingsGui_show(){
     Gui, SettingsGui:Add, Text, x12 y300 w166 h42 vSettingsNavPhrases Border BackgroundTrans Center +0x100 +0x200 gSettingsGuiShowPhrases, %phrasesLabel%
     Gui, SettingsGui:Add, Progress, x12 y348 w4 h42 vSettingsNavGesturesHighlight Background1677FF c1677FF Disabled, 100
     Gui, SettingsGui:Add, Text, x12 y348 w166 h42 vSettingsNavGestures Border BackgroundTrans Center +0x100 +0x200 gSettingsGuiShowGestures, %gesturesLabel%
+    Gui, SettingsGui:Add, Progress, x12 y396 w4 h42 vSettingsNavDesktopHighlight Background1677FF c1677FF Disabled, 100
+    Gui, SettingsGui:Add, Text, x12 y396 w166 h42 vSettingsNavDesktop Border BackgroundTrans Center +0x100 +0x200 gSettingsGuiShowDesktop, %desktopLabel%
     Gui, SettingsGui:Font, s9 w400 cAAB1BA, Microsoft YaHei UI
-    Gui, SettingsGui:Add, Text, x22 y472 w150 h28 BackgroundTrans gSettingsGuiOpenAdvanced Center 0x200, %advancedLabel%
+    Gui, SettingsGui:Add, Text, x22 y562 w150 h28 BackgroundTrans gSettingsGuiOpenAdvanced Center 0x200, %advancedLabel%
 
-    ; 右侧内容区
-    Gui, SettingsGui:Add, Progress, x190 y0 w590 h520 BackgroundFFFFFF cFFFFFF Disabled, 100
+    ; 右侧内容区直接使用窗口纯白底色（FFFFFF），不再叠加全屏白色 Progress，
+    ; 避免禁用态 Progress 遮挡缩略图 Picture 或导致状态栏文字重绘残影。
     ; 常规设置页
     Gui, SettingsGui:Font, s18 w600 c20242B, Microsoft YaHei UI
     Gui, SettingsGui:Add, Text, x226 y28 w510 h36 vSettingsGeneralTitle BackgroundTrans, %generalTitle%
@@ -328,16 +381,47 @@ settingsGui_show(){
     Gui, SettingsGui:Add, Button, x448 y391 w88 h32 vSettingsGestureAdd gSettingsGuiGestureAdd, %gestureAddLabel%
     Gui, SettingsGui:Add, Button, x549 y391 w88 h32 vSettingsGestureEdit gSettingsGuiGestureEdit, %gestureEditLabel%
     Gui, SettingsGui:Add, Button, x650 y391 w88 h32 vSettingsGestureDelete gSettingsGuiGestureDelete, %gestureDeleteLabel%
-    Gui, SettingsGui:Font, s9 w400 c287A46, Microsoft YaHei UI
-    Gui, SettingsGui:Add, Text, x228 y432 w500 h20 vSettingsGuiStatus BackgroundTrans
+
+    ; 桌面图标布局设置页
+    Gui, SettingsGui:Font, s18 w600 c20242B, Microsoft YaHei UI
+    Gui, SettingsGui:Add, Text, x226 y26 w590 h36 vSettingsDesktopTitle BackgroundTrans, %desktopTitle%
+    Gui, SettingsGui:Font, s9 w400 c68717D, Microsoft YaHei UI
+    Gui, SettingsGui:Add, Text, x228 y66 w590 h24 vSettingsDesktopDescription BackgroundTrans, %desktopDescription%
     Gui, SettingsGui:Font, s9 w400 c252A31, Microsoft YaHei UI
-    Gui, SettingsGui:Add, Button, x228 y462 w112 h38 gSettingsGuiReset, %resetLabel%
-    Gui, SettingsGui:Add, Button, x522 y462 w96 h38 gSettingsGuiCancel, %cancelLabel%
-    Gui, SettingsGui:Add, Button, x630 y462 w108 h38 gSettingsGuiSave Default, %saveLabel%
+    Gui, SettingsGui:Add, Checkbox, x228 y98 w590 h24 vSettingsDesktopAutoMatch, %desktopAutoMatchLabel%
+    Gui, SettingsGui:Font, s9 w600 c252A31, Microsoft YaHei UI
+    Gui, SettingsGui:Add, Text, x228 y132 w135 h22 vSettingsDesktopProfileLabel BackgroundTrans, %desktopProfileLabel%
+    Gui, SettingsGui:Font, s9 w400 c252A31, Microsoft YaHei UI
+    Gui, SettingsGui:Add, DropDownList, x368 y128 w356 r6 vSettingsDesktopProfileSelect gSettingsGuiDesktopProfileChanged AltSubmit
+    Gui, SettingsGui:Add, Button, x732 y126 w86 h26 vSettingsDesktopDeleteProfileBtn gSettingsGuiDesktopDeleteProfile, %desktopDeleteProfileBtnLabel%
+    Gui, SettingsGui:Add, ListView, x228 y160 w590 h106 vSettingsDesktopSlotList gSettingsGuiDesktopSlotChanged Grid NoSortHdr AltSubmit, %desktopSlotColumns%
+    Gui, SettingsGui:Add, Button, x228 y274 w118 h30 vSettingsDesktopSaveBtn gSettingsGuiDesktopSaveSlot, %desktopSaveBtnLabel%
+    Gui, SettingsGui:Add, Button, x354 y274 w104 h30 vSettingsDesktopRestoreBtn gSettingsGuiDesktopRestoreSlot, %desktopRestoreBtnLabel%
+    Gui, SettingsGui:Add, Button, x466 y274 w96 h30 vSettingsDesktopSetDefaultBtn gSettingsGuiDesktopSetDefault, %desktopSetDefaultBtnLabel%
+    Gui, SettingsGui:Add, Button, x570 y274 w96 h30 vSettingsDesktopRenameBtn gSettingsGuiDesktopRenameSlot, %desktopRenameBtnLabel%
+    Gui, SettingsGui:Add, Button, x674 y274 w96 h30 vSettingsDesktopDeleteBtn gSettingsGuiDesktopDeleteSlot, %desktopDeleteBtnLabel%
+    Gui, SettingsGui:Font, s9 w600 c252A31, Microsoft YaHei UI
+    Gui, SettingsGui:Add, Text, x228 y314 w360 h20 vSettingsDesktopDetailLabel BackgroundTrans, %desktopDetailLabel%
+    Gui, SettingsGui:Font, s9 w400 c252A31, Microsoft YaHei UI
+    Gui, SettingsGui:Add, Button, x722 y310 w96 h24 vSettingsDesktopZoomBtn gSettingsGuiDesktopZoomPreview, %desktopZoomBtnLabel%
+    Gui, SettingsGui:Add, Picture, x228 y338 w304 h171 vSettingsDesktopPreviewPic +Border gSettingsGuiDesktopZoomPreview Hidden
+    Gui, SettingsGui:Font, s9 w400 c7B8490, Microsoft YaHei UI
+    Gui, SettingsGui:Add, Text, x228 y338 w304 h171 vSettingsDesktopPreviewEmpty +Border +0x201 Center, %desktopPreviewEmptyLabel%
+    Gui, SettingsGui:Font, s8 w400 c4B535E, Microsoft YaHei UI
+    Gui, SettingsGui:Add, Edit, x546 y338 w272 h171 vSettingsDesktopDetail ReadOnly Multi VScroll
+
+    Gui, SettingsGui:Font, s9 w400 c287A46, Microsoft YaHei UI
+    Gui, SettingsGui:Add, Text, x228 y520 w580 h22 vSettingsGuiStatus +0x200 +HwndsettingsGuiStatusHwnd
+    Gui, SettingsGui:Font, s9 w400 c252A31, Microsoft YaHei UI
+    Gui, SettingsGui:Add, Button, x228 y550 w112 h38 gSettingsGuiReset, %resetLabel%
+    Gui, SettingsGui:Add, Button, x602 y550 w96 h38 gSettingsGuiCancel, %cancelLabel%
+    Gui, SettingsGui:Add, Button, x710 y550 w108 h38 gSettingsGuiSave Default, %saveLabel%
 
     settingsGui_loadValues()
     settingsGui_setPage("general")
-    Gui, SettingsGui:Show, w780 h520 Center, %windowTitle%
+    Gui, SettingsGui:Show, w860 h610 Center, %windowTitle%
+    if(oldDpiCtx)
+        DllCall("user32\SetThreadDpiAwarenessContext", "Ptr", oldDpiCtx, "Ptr")
 }
 
 settingsGui_loadValues(){
@@ -431,6 +515,11 @@ settingsGui_loadValues(){
     keysSet_applyQbarExternalApp()
     settingsGui_updateColorPreview(colorValue)
     settingsGui_loadPhrases()
+    desktopAutoMatch:=1
+    if(IsObject(CLSets) && IsObject(CLSets.Global) && CLSets.Global.desktopIconsAutoMatch="0")
+        desktopAutoMatch:=0
+    GuiControl, SettingsGui:, SettingsDesktopAutoMatch, %desktopAutoMatch%
+    settingsGui_refreshDesktopProfiles()
     GuiControl, SettingsGui:, SettingsGuiStatus,
 }
 
@@ -945,6 +1034,7 @@ settingsGui_setPage(page){
     qbarControls:="SettingsQbarTitle|SettingsQbarDescription|SettingsQbarExternalAppLabel|SettingsQbarExternalApp|SettingsQbarExternalAppHint|SettingsQbarExternalPathLabel|SettingsQbarExternalPath|SettingsQbarChooseExternalPath|SettingsQbarExternalPathHint"
     phrasesControls:="SettingsPhrasesTitle|SettingsPhrasesDescription|SettingsPhraseListView|SettingsPhraseTriggerLabel|SettingsPhraseReplacementLabel|SettingsPhraseTrigger|SettingsPhraseReplacement|SettingsPhraseAddButton|SettingsPhraseDeleteButton"
     gestureControls:="SettingsGesturesTitle|SettingsGesturesDescription|SettingsGestureEnabled|SettingsGestureDrawTrail|SettingsGestureThresholdLabel|SettingsGestureThreshold|SettingsGestureThresholdHint|SettingsGestureReleaseHint|SettingsGestureList|SettingsGestureAdd|SettingsGestureEdit|SettingsGestureDelete"
+    desktopControls:="SettingsDesktopTitle|SettingsDesktopDescription|SettingsDesktopAutoMatch|SettingsDesktopProfileLabel|SettingsDesktopProfileSelect|SettingsDesktopDeleteProfileBtn|SettingsDesktopSlotList|SettingsDesktopSaveBtn|SettingsDesktopRestoreBtn|SettingsDesktopSetDefaultBtn|SettingsDesktopRenameBtn|SettingsDesktopDeleteBtn|SettingsDesktopDetailLabel|SettingsDesktopZoomBtn|SettingsDesktopPreviewPic|SettingsDesktopPreviewEmpty|SettingsDesktopDetail"
     if(page="pin")
     {
         settingsGuiPage:="pin"
@@ -958,6 +1048,8 @@ settingsGui_setPage(page){
             GuiControl, SettingsGui:Hide, %controlName%
         for index,controlName in StrSplit(gestureControls, "|")
             GuiControl, SettingsGui:Hide, %controlName%
+        for index,controlName in StrSplit(desktopControls, "|")
+            GuiControl, SettingsGui:Hide, %controlName%
         for index,controlName in StrSplit(pinControls, "|")
             GuiControl, SettingsGui:Show, %controlName%
         GuiControl, SettingsGui:Hide, SettingsNavGeneralHighlight
@@ -965,6 +1057,7 @@ settingsGui_setPage(page){
         GuiControl, SettingsGui:Hide, SettingsNavHotkeysHighlight
         GuiControl, SettingsGui:Hide, SettingsNavPhrasesHighlight
         GuiControl, SettingsGui:Hide, SettingsNavGesturesHighlight
+        GuiControl, SettingsGui:Hide, SettingsNavDesktopHighlight
         GuiControl, SettingsGui:Show, SettingsNavPinHighlight
         GuiControl, SettingsGui:+c89919D, SettingsNavGeneral
         GuiControl, SettingsGui:+cFFFFFF, SettingsNavPin
@@ -972,6 +1065,7 @@ settingsGui_setPage(page){
         GuiControl, SettingsGui:+c89919D, SettingsNavHotkeys
         GuiControl, SettingsGui:+c89919D, SettingsNavPhrases
         GuiControl, SettingsGui:+c89919D, SettingsNavGestures
+        GuiControl, SettingsGui:+c89919D, SettingsNavDesktop
     }
     else if(page="qbar")
     {
@@ -986,6 +1080,8 @@ settingsGui_setPage(page){
             GuiControl, SettingsGui:Hide, %controlName%
         for index,controlName in StrSplit(gestureControls, "|")
             GuiControl, SettingsGui:Hide, %controlName%
+        for index,controlName in StrSplit(desktopControls, "|")
+            GuiControl, SettingsGui:Hide, %controlName%
         for index,controlName in StrSplit(qbarControls, "|")
             GuiControl, SettingsGui:Show, %controlName%
         GuiControlGet, qbarSelection, SettingsGui:, SettingsQbarExternalApp
@@ -995,6 +1091,7 @@ settingsGui_setPage(page){
         GuiControl, SettingsGui:Hide, SettingsNavHotkeysHighlight
         GuiControl, SettingsGui:Hide, SettingsNavPhrasesHighlight
         GuiControl, SettingsGui:Hide, SettingsNavGesturesHighlight
+        GuiControl, SettingsGui:Hide, SettingsNavDesktopHighlight
         GuiControl, SettingsGui:Show, SettingsNavQbarHighlight
         GuiControl, SettingsGui:+c89919D, SettingsNavGeneral
         GuiControl, SettingsGui:+c89919D, SettingsNavPin
@@ -1002,6 +1099,7 @@ settingsGui_setPage(page){
         GuiControl, SettingsGui:+c89919D, SettingsNavHotkeys
         GuiControl, SettingsGui:+c89919D, SettingsNavPhrases
         GuiControl, SettingsGui:+c89919D, SettingsNavGestures
+        GuiControl, SettingsGui:+c89919D, SettingsNavDesktop
     }
     else if(page="hotkeys")
     {
@@ -1016,6 +1114,8 @@ settingsGui_setPage(page){
             GuiControl, SettingsGui:Hide, %controlName%
         for index,controlName in StrSplit(gestureControls, "|")
             GuiControl, SettingsGui:Hide, %controlName%
+        for index,controlName in StrSplit(desktopControls, "|")
+            GuiControl, SettingsGui:Hide, %controlName%
         for index,controlName in StrSplit(hotkeysControls, "|")
             GuiControl, SettingsGui:Show, %controlName%
         GuiControl, SettingsGui:Hide, SettingsNavGeneralHighlight
@@ -1023,6 +1123,7 @@ settingsGui_setPage(page){
         GuiControl, SettingsGui:Hide, SettingsNavQbarHighlight
         GuiControl, SettingsGui:Hide, SettingsNavPhrasesHighlight
         GuiControl, SettingsGui:Hide, SettingsNavGesturesHighlight
+        GuiControl, SettingsGui:Hide, SettingsNavDesktopHighlight
         GuiControl, SettingsGui:Show, SettingsNavHotkeysHighlight
         GuiControl, SettingsGui:+c89919D, SettingsNavGeneral
         GuiControl, SettingsGui:+c89919D, SettingsNavPin
@@ -1030,6 +1131,7 @@ settingsGui_setPage(page){
         GuiControl, SettingsGui:+cFFFFFF, SettingsNavHotkeys
         GuiControl, SettingsGui:+c89919D, SettingsNavPhrases
         GuiControl, SettingsGui:+c89919D, SettingsNavGestures
+        GuiControl, SettingsGui:+c89919D, SettingsNavDesktop
     }
     else if(page="phrases")
     {
@@ -1044,6 +1146,8 @@ settingsGui_setPage(page){
             GuiControl, SettingsGui:Hide, %controlName%
         for index,controlName in StrSplit(gestureControls, "|")
             GuiControl, SettingsGui:Hide, %controlName%
+        for index,controlName in StrSplit(desktopControls, "|")
+            GuiControl, SettingsGui:Hide, %controlName%
         for index,controlName in StrSplit(phrasesControls, "|")
             GuiControl, SettingsGui:Show, %controlName%
         GuiControl, SettingsGui:Hide, SettingsNavGeneralHighlight
@@ -1051,6 +1155,7 @@ settingsGui_setPage(page){
         GuiControl, SettingsGui:Hide, SettingsNavQbarHighlight
         GuiControl, SettingsGui:Hide, SettingsNavHotkeysHighlight
         GuiControl, SettingsGui:Hide, SettingsNavGesturesHighlight
+        GuiControl, SettingsGui:Hide, SettingsNavDesktopHighlight
         GuiControl, SettingsGui:Show, SettingsNavPhrasesHighlight
         GuiControl, SettingsGui:+c89919D, SettingsNavGeneral
         GuiControl, SettingsGui:+c89919D, SettingsNavPin
@@ -1058,6 +1163,7 @@ settingsGui_setPage(page){
         GuiControl, SettingsGui:+c89919D, SettingsNavHotkeys
         GuiControl, SettingsGui:+cFFFFFF, SettingsNavPhrases
         GuiControl, SettingsGui:+c89919D, SettingsNavGestures
+        GuiControl, SettingsGui:+c89919D, SettingsNavDesktop
     }
     else if(page="gestures")
     {
@@ -1072,6 +1178,8 @@ settingsGui_setPage(page){
             GuiControl, SettingsGui:Hide, %controlName%
         for index,controlName in StrSplit(phrasesControls, "|")
             GuiControl, SettingsGui:Hide, %controlName%
+        for index,controlName in StrSplit(desktopControls, "|")
+            GuiControl, SettingsGui:Hide, %controlName%
         for index,controlName in StrSplit(gestureControls, "|")
             GuiControl, SettingsGui:Show, %controlName%
         GuiControl, SettingsGui:Hide, SettingsNavGeneralHighlight
@@ -1079,6 +1187,7 @@ settingsGui_setPage(page){
         GuiControl, SettingsGui:Hide, SettingsNavQbarHighlight
         GuiControl, SettingsGui:Hide, SettingsNavHotkeysHighlight
         GuiControl, SettingsGui:Hide, SettingsNavPhrasesHighlight
+        GuiControl, SettingsGui:Hide, SettingsNavDesktopHighlight
         GuiControl, SettingsGui:Show, SettingsNavGesturesHighlight
         GuiControl, SettingsGui:+c89919D, SettingsNavGeneral
         GuiControl, SettingsGui:+c89919D, SettingsNavPin
@@ -1086,6 +1195,40 @@ settingsGui_setPage(page){
         GuiControl, SettingsGui:+c89919D, SettingsNavHotkeys
         GuiControl, SettingsGui:+c89919D, SettingsNavPhrases
         GuiControl, SettingsGui:+cFFFFFF, SettingsNavGestures
+        GuiControl, SettingsGui:+c89919D, SettingsNavDesktop
+    }
+    else if(page="desktop")
+    {
+        settingsGuiPage:="desktop"
+        for index,controlName in StrSplit(generalControls, "|")
+            GuiControl, SettingsGui:Hide, %controlName%
+        for index,controlName in StrSplit(pinControls, "|")
+            GuiControl, SettingsGui:Hide, %controlName%
+        for index,controlName in StrSplit(qbarControls, "|")
+            GuiControl, SettingsGui:Hide, %controlName%
+        for index,controlName in StrSplit(hotkeysControls, "|")
+            GuiControl, SettingsGui:Hide, %controlName%
+        for index,controlName in StrSplit(phrasesControls, "|")
+            GuiControl, SettingsGui:Hide, %controlName%
+        for index,controlName in StrSplit(gestureControls, "|")
+            GuiControl, SettingsGui:Hide, %controlName%
+        for index,controlName in StrSplit(desktopControls, "|")
+            GuiControl, SettingsGui:Show, %controlName%
+        GuiControl, SettingsGui:Hide, SettingsNavGeneralHighlight
+        GuiControl, SettingsGui:Hide, SettingsNavPinHighlight
+        GuiControl, SettingsGui:Hide, SettingsNavQbarHighlight
+        GuiControl, SettingsGui:Hide, SettingsNavHotkeysHighlight
+        GuiControl, SettingsGui:Hide, SettingsNavPhrasesHighlight
+        GuiControl, SettingsGui:Hide, SettingsNavGesturesHighlight
+        GuiControl, SettingsGui:Show, SettingsNavDesktopHighlight
+        GuiControl, SettingsGui:+c89919D, SettingsNavGeneral
+        GuiControl, SettingsGui:+c89919D, SettingsNavPin
+        GuiControl, SettingsGui:+c89919D, SettingsNavQbar
+        GuiControl, SettingsGui:+c89919D, SettingsNavHotkeys
+        GuiControl, SettingsGui:+c89919D, SettingsNavPhrases
+        GuiControl, SettingsGui:+c89919D, SettingsNavGestures
+        GuiControl, SettingsGui:+cFFFFFF, SettingsNavDesktop
+        settingsGui_refreshDesktopProfiles()
     }
     else
     {
@@ -1100,6 +1243,8 @@ settingsGui_setPage(page){
             GuiControl, SettingsGui:Hide, %controlName%
         for index,controlName in StrSplit(gestureControls, "|")
             GuiControl, SettingsGui:Hide, %controlName%
+        for index,controlName in StrSplit(desktopControls, "|")
+            GuiControl, SettingsGui:Hide, %controlName%
         for index,controlName in StrSplit(generalControls, "|")
             GuiControl, SettingsGui:Show, %controlName%
         GuiControl, SettingsGui:Hide, SettingsNavPinHighlight
@@ -1107,6 +1252,7 @@ settingsGui_setPage(page){
         GuiControl, SettingsGui:Hide, SettingsNavHotkeysHighlight
         GuiControl, SettingsGui:Hide, SettingsNavPhrasesHighlight
         GuiControl, SettingsGui:Hide, SettingsNavGesturesHighlight
+        GuiControl, SettingsGui:Hide, SettingsNavDesktopHighlight
         GuiControl, SettingsGui:Show, SettingsNavGeneralHighlight
         GuiControl, SettingsGui:+cFFFFFF, SettingsNavGeneral
         GuiControl, SettingsGui:+c89919D, SettingsNavPin
@@ -1114,6 +1260,7 @@ settingsGui_setPage(page){
         GuiControl, SettingsGui:+c89919D, SettingsNavHotkeys
         GuiControl, SettingsGui:+c89919D, SettingsNavPhrases
         GuiControl, SettingsGui:+c89919D, SettingsNavGestures
+        GuiControl, SettingsGui:+c89919D, SettingsNavDesktop
     }
     GuiControl, SettingsGui:, SettingsGuiStatus,
 }
@@ -1145,6 +1292,7 @@ settingsGui_save(){
     global SettingsPinColorEdit, SettingsPinSoundEnabled, SettingsPinSoundFile
     global SettingsQbarExternalApp, SettingsQbarExternalPath
     global SettingsGestureEnabled, SettingsGestureDrawTrail, SettingsGestureThreshold, SettingsGestureTimeout
+    global SettingsDesktopAutoMatch
     global keyset, settingsGuiGestureRules, settingsGuiGestureRulesDiskSignature
 
     Gui, SettingsGui:Submit, NoHide
@@ -1245,6 +1393,8 @@ settingsGui_save(){
     settingsGui_writeGlobalValue("mouseGestureDrawTrail", gestureDrawTrail, 1)
     settingsGui_writeGlobalValue("mouseGestureThreshold", gestureThreshold, 25)
     settingsGui_writeGlobalValue("mouseGestureTimeout", gestureTimeout, 1000)
+    desktopAutoMatch:=SettingsDesktopAutoMatch ? 1 : 0
+    settingsGui_writeGlobalValue("desktopIconsAutoMatch", desktopAutoMatch, 1)
     IniDelete, CapsLock+settings.ini, Global, listaryPath
     ; 显式保存 CapsLock+Q 的路由，避免删除默认键后旧运行实例仍保留外部程序路由。
     IniWrite, %qbarKeyValue%, CapsLock+settings.ini, Keys, caps_q
@@ -1269,6 +1419,7 @@ settingsGui_save(){
     CLSets.Global.mouseGestureDrawTrail:=gestureDrawTrail
     CLSets.Global.mouseGestureThreshold:=gestureThreshold
     CLSets.Global.mouseGestureTimeout:=gestureTimeout
+    CLSets.Global.desktopIconsAutoMatch:=desktopAutoMatch
     ; 两套布局会为缺失按键补不同的默认值。切换布局时必须先从 INI
     ; 重新建立 Keys 对象，否则旧布局已经补齐的值会阻止新布局生效。
     if(oldHotkeyScheme!=hotkeyScheme)
@@ -1286,6 +1437,7 @@ settingsGui_save(){
     settingsGui_updateColorPreview(colorValue)
     mouseGesture_applySettings()
     imeSync_refreshSettings()
+    desktopIcons_refreshSettings()
     if(IsLabel("globalSettings"))
     {
         settingsTimerLabel:="globalSettings"
@@ -1405,6 +1557,323 @@ return
 
 SettingsGuiShowGestures:
 settingsGui_setPage("gestures")
+return
+
+SettingsGuiShowDesktop:
+settingsGui_setPage("desktop")
+return
+
+settingsGui_refreshDesktopProfiles(preserveKey:=""){
+    global settingsGuiDesktopProfiles
+    settingsGuiDesktopProfiles:=desktopIcons_listProfiles()
+    listItems:=""
+    selectedIdx:=1
+    for idx, prof in settingsGuiDesktopProfiles
+    {
+        tag:=prof.isCurrent ? (isLangChinese() ? " [当前]" : " [Current]") : ""
+        if(idx > 1)
+            listItems.="|"
+        listItems.=prof.label . tag
+        if(preserveKey != "" && prof.key = preserveKey)
+            selectedIdx:=idx
+    }
+    GuiControl, SettingsGui:, SettingsDesktopProfileSelect, |%listItems%
+    GuiControl, SettingsGui:Choose, SettingsDesktopProfileSelect, %selectedIdx%
+    settingsGui_refreshDesktopSlots(1)
+    return
+}
+
+settingsGui_getSelectedDesktopProfile(){
+    global settingsGuiDesktopProfiles
+    GuiControlGet, idx, SettingsGui:, SettingsDesktopProfileSelect
+    idx:=idx + 0
+    if(idx < 1 || idx > settingsGuiDesktopProfiles.Length())
+        idx:=1
+    return settingsGuiDesktopProfiles[idx]
+}
+
+settingsGui_getSelectedDesktopSlot(){
+    Gui, SettingsGui:Default
+    Gui, SettingsGui:ListView, SettingsDesktopSlotList
+    row:=LV_GetNext(0, "F")
+    if(row < 1 || row > 3)
+        row:=LV_GetNext(0)
+    if(row < 1 || row > 3)
+        row:=1
+    return row
+}
+
+settingsGui_refreshDesktopSlots(selectSlot:=0){
+    prof:=settingsGui_getSelectedDesktopProfile()
+    if(!IsObject(prof))
+        return
+    if(selectSlot < 1 || selectSlot > 3)
+        selectSlot:=settingsGui_getSelectedDesktopSlot()
+
+    activeSlot:=desktopIcons_getActiveSlot(prof.key)
+    chinese:=isLangChinese()
+
+    Gui, SettingsGui:Default
+    Gui, SettingsGui:ListView, SettingsDesktopSlotList
+    LV_Delete()
+    Loop, 3
+    {
+        meta:=desktopIcons_getSlotMeta(prof.key, A_Index)
+        isDef:=(meta.hasData && A_Index = activeSlot)
+        slotPrefix:=isDef ? "★ " : "    "
+        slotCol:=slotPrefix . (chinese ? "布局 " : "Slot ") . A_Index
+        savedStr:=meta.hasData ? meta.savedAt : "-"
+        if(isDef)
+            statusStr:=chinese ? "★ 默认方案" : "* Default"
+        else if(meta.hasData)
+            statusStr:=chinese ? "已保存" : "Saved"
+        else
+            statusStr:=chinese ? "未保存" : "Empty"
+        LV_Add("", slotCol, meta.name, meta.count, savedStr, statusStr)
+    }
+    LV_ModifyCol(1, 78)
+    LV_ModifyCol(2, 148)
+    LV_ModifyCol(3, 56)
+    LV_ModifyCol(4, 174)
+    LV_ModifyCol(5, 114)
+    LV_Modify(selectSlot, "Select Focus Vis")
+    settingsGui_refreshDesktopDetail(selectSlot)
+    return
+}
+
+settingsGui_refreshDesktopDetail(slot:=0){
+    global settingsGuiPage, settingsGuiUseGdiScaled
+    prof:=settingsGui_getSelectedDesktopProfile()
+    if(!IsObject(prof))
+        return
+    if(slot < 1 || slot > 3)
+        slot:=settingsGui_getSelectedDesktopSlot()
+
+    meta:=desktopIcons_getSlotMeta(prof.key, slot)
+    imgPath:=meta.hasData ? desktopIcons_ensurePreview(prof.key, slot) : ""
+    hasImg:=(imgPath != "" && FileExist(imgPath))
+    chinese:=isLangChinese()
+
+    if(settingsGuiPage="desktop")
+    {
+        if(hasImg)
+        {
+            ; 按 300x167 缩略图框等比居中放置截图
+            desktopIcons_getImageSize(imgPath, imgW, imgH)
+            if(imgW <= 0 || imgH <= 0)
+            {
+                imgW:=16
+                imgH:=9
+            }
+            boxW:=304
+            boxH:=171
+            scaleW:=boxW / imgW
+            scaleH:=boxH / imgH
+            scale:=scaleW < scaleH ? scaleW : scaleH
+            drawW:=Round(imgW * scale)
+            drawH:=Round(imgH * scale)
+            if(drawW < 10)
+                drawW:=boxW
+            if(drawH < 10)
+                drawH:=boxH
+            drawX:=228 + Round((boxW - drawW) / 2)
+            drawY:=338 + Round((boxH - drawH) / 2)
+            ; 必须在与 SettingsGui 一致的 DPI 上下文（GDISCALED -5）下执行 MoveDraw 和加载位图，
+            ; 否则高分屏下坐标系错位一半导致缩略图飞到左上角且被裁切。
+            oldPreviewDpi:=0
+            if(settingsGuiUseGdiScaled)
+            {
+                oldPreviewDpi:=DllCall("user32\SetThreadDpiAwarenessContext", "Ptr", -5, "Ptr")
+                picW:=drawW
+                picH:=drawH
+            }
+            else
+            {
+                picW:=Round(drawW * A_ScreenDPI / 96)
+                picH:=Round(drawH * A_ScreenDPI / 96)
+            }
+
+            GuiControl, SettingsGui:Hide, SettingsDesktopPreviewEmpty
+            GuiControl, SettingsGui:, SettingsDesktopPreviewPic, *w%picW% *h%picH% %imgPath%
+            GuiControl, SettingsGui:MoveDraw, SettingsDesktopPreviewPic, x%drawX% y%drawY% w%drawW% h%drawH%
+            GuiControl, SettingsGui:Show, SettingsDesktopPreviewPic
+            if(oldPreviewDpi)
+                DllCall("user32\SetThreadDpiAwarenessContext", "Ptr", oldPreviewDpi, "Ptr")
+            GuiControl, SettingsGui:Enable, SettingsDesktopZoomBtn
+        }
+        else
+        {
+            GuiControl, SettingsGui:Hide, SettingsDesktopPreviewPic
+            GuiControl, SettingsGui:Show, SettingsDesktopPreviewEmpty
+            GuiControl, SettingsGui:Disable, SettingsDesktopZoomBtn
+        }
+    }
+
+    if(!meta.hasData)
+    {
+        hint:=chinese
+            ? "该槽位尚未保存布局。`r`n`r`n点击上方「保存当前到此」（仅当前分辨率档位可用）或按 Caps+Alt+F9 保存当前桌面并生成预览截图。"
+            : "This slot is empty.`r`n`r`nClick 'Save to slot' (current display profile) or press Caps+Alt+F9 to save and capture a preview."
+        GuiControl, SettingsGui:, SettingsDesktopDetail, %hint%
+        return
+    }
+
+    items:=desktopIcons_getSlotItems(prof.key, slot)
+    isDef:=(desktopIcons_getActiveSlot(prof.key) = slot)
+    defTag:=isDef ? (chinese ? "  [★ 默认]" : "  [* Default]") : ""
+    header:=chinese
+        ? "方案：" . meta.name . defTag . "`r`n分辨率：" . prof.label . "`r`n图标数：" . meta.count . " 个`r`n保存时间：" . meta.savedAt . "`r`n------------------------"
+        : "Layout: " . meta.name . defTag . "`r`nDisplay: " . prof.label . "`r`nIcons: " . meta.count . "`r`nSaved: " . meta.savedAt . "`r`n------------------------"
+    lines:=header . "`r`n"
+    for idx, it in items
+    {
+        if(idx > 1)
+            lines.="`r`n"
+        lines.=it.name . "  (" . it.x . ", " . it.y . ")"
+    }
+    GuiControl, SettingsGui:, SettingsDesktopDetail, %lines%
+    return
+}
+
+SettingsGuiDesktopProfileChanged:
+settingsGui_refreshDesktopSlots(1)
+return
+
+SettingsGuiDesktopSlotChanged:
+if(A_GuiEvent="DoubleClick")
+{
+    gosub, SettingsGuiDesktopZoomPreview
+    return
+}
+if(A_GuiEvent="Normal" || A_GuiEvent="I")
+    settingsGui_refreshDesktopDetail()
+return
+
+SettingsGuiDesktopZoomPreview:
+prof:=settingsGui_getSelectedDesktopProfile()
+slot:=settingsGui_getSelectedDesktopSlot()
+if(!IsObject(prof))
+    return
+if(!desktopIcons_showZoomPreview(prof.key, prof.label, slot))
+{
+    statusText:=isLangChinese() ? "该槽位暂无预览截图，请先保存一次布局。" : "No preview image for this slot yet. Save the layout first."
+    GuiControl, SettingsGui:, SettingsGuiStatus, %statusText%
+}
+return
+
+SettingsGuiDesktopSaveSlot:
+prof:=settingsGui_getSelectedDesktopProfile()
+slot:=settingsGui_getSelectedDesktopSlot()
+if(!IsObject(prof) || !prof.isCurrent)
+{
+    statusText:=isLangChinese() ? "只能将当前桌面保存到 [当前] 显示器/分辨率档位。" : "You can only save the current desktop to the [Current] display profile."
+    GuiControl, SettingsGui:, SettingsGuiStatus, %statusText%
+    return
+}
+if(desktopIcons_save(slot, true))
+{
+    settingsGui_refreshDesktopProfiles(prof.key)
+    settingsGui_refreshDesktopSlots(slot)
+    statusText:=isLangChinese() ? "已保存当前桌面到布局 " . slot . "。" : "Saved current desktop to Slot " . slot . "."
+    GuiControl, SettingsGui:, SettingsGuiStatus, %statusText%
+}
+return
+
+SettingsGuiDesktopRestoreSlot:
+prof:=settingsGui_getSelectedDesktopProfile()
+slot:=settingsGui_getSelectedDesktopSlot()
+if(!IsObject(prof) || !prof.isCurrent)
+{
+    statusText:=isLangChinese() ? "仅可恢复与 [当前] 显示器/分辨率匹配的布局。" : "Only layouts matching the [Current] display profile can be restored."
+    GuiControl, SettingsGui:, SettingsGuiStatus, %statusText%
+    return
+}
+if(desktopIcons_restore(slot, true, false))
+{
+    settingsGui_refreshDesktopSlots(slot)
+    statusText:=isLangChinese() ? "已恢复布局 " . slot . "。" : "Restored Slot " . slot . "."
+    GuiControl, SettingsGui:, SettingsGuiStatus, %statusText%
+}
+return
+
+SettingsGuiDesktopSetDefault:
+prof:=settingsGui_getSelectedDesktopProfile()
+slot:=settingsGui_getSelectedDesktopSlot()
+if(!IsObject(prof))
+    return
+if(!desktopIcons_hasSavedSlot(prof.key, slot))
+{
+    statusText:=isLangChinese() ? "该槽位为空，请先保存布局再设为默认。" : "Slot is empty. Save a layout before setting it as default."
+    GuiControl, SettingsGui:, SettingsGuiStatus, %statusText%
+    return
+}
+desktopIcons_setActiveSlot(prof.key, slot)
+settingsGui_refreshDesktopSlots(slot)
+statusText:=isLangChinese() ? "已将布局 " . slot . " 设为该分辨率的默认方案。" : "Set Slot " . slot . " as the default for this display profile."
+GuiControl, SettingsGui:, SettingsGuiStatus, %statusText%
+return
+
+SettingsGuiDesktopRenameSlot:
+prof:=settingsGui_getSelectedDesktopProfile()
+slot:=settingsGui_getSelectedDesktopSlot()
+if(!IsObject(prof))
+    return
+meta:=desktopIcons_getSlotMeta(prof.key, slot)
+promptTitle:=isLangChinese() ? "重命名布局方案" : "Rename layout"
+promptMsg:=isLangChinese() ? "请输入布局 " . slot . " 的新名称：" : "Enter a new name for Slot " . slot . ":"
+InputBox, newSlotName, %promptTitle%, %promptMsg%, , 340, 140, , , , , % meta.name
+if(!ErrorLevel)
+{
+    desktopIcons_renameSlot(prof.key, slot, newSlotName)
+    settingsGui_refreshDesktopSlots(slot)
+    statusText:=isLangChinese() ? "已更新布局名称。" : "Layout name updated."
+    GuiControl, SettingsGui:, SettingsGuiStatus, %statusText%
+}
+return
+
+SettingsGuiDesktopDeleteProfile:
+prof:=settingsGui_getSelectedDesktopProfile()
+if(!IsObject(prof))
+    return
+if(!desktopIcons_profileHasAnySavedSlot(prof.key))
+{
+    statusText:=isLangChinese() ? "该分辨率档位下暂无已保存布局。" : "No saved layouts in this display profile."
+    GuiControl, SettingsGui:, SettingsGuiStatus, %statusText%
+    return
+}
+confirmTitle:=isLangChinese() ? "删除分辨率档位" : "Delete display profile"
+confirmMsg:=isLangChinese()
+    ? ("确定删除「" . prof.label . "」下的全部已保存布局及预览图吗？")
+    : ("Delete all saved layouts and previews for """ . prof.label . """?")
+MsgBox, 0x40024, %confirmTitle%, %confirmMsg%
+IfMsgBox, Yes
+{
+    desktopIcons_deleteProfile(prof.key)
+    settingsGui_refreshDesktopProfiles()
+    statusText:=isLangChinese() ? ("已删除「" . prof.label . "」档位。") : ("Deleted profile """ . prof.label . """.")
+    GuiControl, SettingsGui:, SettingsGuiStatus, %statusText%
+}
+return
+
+SettingsGuiDesktopDeleteSlot:
+prof:=settingsGui_getSelectedDesktopProfile()
+slot:=settingsGui_getSelectedDesktopSlot()
+if(!IsObject(prof))
+    return
+if(!desktopIcons_hasSavedSlot(prof.key, slot))
+    return
+desktopIcons_deleteSlot(prof.key, slot)
+if(desktopIcons_profileHasAnySavedSlot(prof.key) || prof.isCurrent)
+{
+    settingsGui_refreshDesktopProfiles(prof.key)
+    settingsGui_refreshDesktopSlots(slot)
+}
+else
+{
+    settingsGui_refreshDesktopProfiles()
+}
+statusText:=isLangChinese() ? "已删除布局 " . slot . "。" : "Deleted Slot " . slot . "."
+GuiControl, SettingsGui:, SettingsGuiStatus, %statusText%
 return
 
 SettingsGuiGestureAdd:
@@ -1545,6 +2014,10 @@ else if(settingsGuiPage="gestures")
     GuiControl, SettingsGui:, SettingsGestureDrawTrail, 1
     GuiControl, SettingsGui:, SettingsGestureThreshold, 25
     GuiControl, SettingsGui:, SettingsGestureTimeout, 1000
+}
+else if(settingsGuiPage="desktop")
+{
+    GuiControl, SettingsGui:, SettingsDesktopAutoMatch, 1
 }
 else
 {

@@ -65,6 +65,7 @@ allowRunOnClipboardChange:=true
 #Include lib_winTransparent.ahk
 #Include lib_mouseSpeed.ahk
 #Include lib_awake.ahk
+#Include lib_desktopIcons.ahk
 #Include lib_imeSync.ahk
 #Include lib_trayGuard.ahk
 #Include lib_mouseGesture.ahk

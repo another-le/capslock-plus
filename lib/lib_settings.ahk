@@ -100,6 +100,7 @@ if(latestModifyTime!=settingsModifyTime)
         winPinBorder_refreshSettings()
         mouseGesture_applySettings()
         imeSync_refreshSettings()
+        desktopIcons_refreshSettings()
         
         for key1 in setsChanges.Global
         {

@@ -37,6 +37,7 @@ if(isLangChinese())
 
 gosub, settingsInit ;初始化设置
 awake_init()
+desktopIcons_init()
 imeSync_init()
 settingsGui_init()
 trayGuard_init()

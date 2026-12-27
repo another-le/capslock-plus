@@ -890,6 +890,24 @@ keyFunc_toggleAwake(){
     return
 }
 
+; 桌面图标布局：恢复默认/指定槽位（默认 Caps+F9）
+keyFunc_restoreDesktopIcons(slot:=0){
+    desktopIcons_restore(slot, true, false)
+    return
+}
+
+; 桌面图标布局：保存当前桌面到默认/指定槽位（默认 Caps+LAlt+F9）
+keyFunc_saveDesktopIcons(slot:=0){
+    desktopIcons_save(slot, true)
+    return
+}
+
+; 桌面图标布局：在当前分辨率已保存的布局方案间循环切换（默认 Caps+F11）
+keyFunc_cycleDesktopIcons(){
+    desktopIcons_cycle(true)
+    return
+}
+
 
 keyFunc_goCjkPage(){
     global

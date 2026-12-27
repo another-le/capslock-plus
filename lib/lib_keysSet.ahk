@@ -159,11 +159,11 @@ keySchemeInit_capslox(){
     if(!keyset.caps_f8)
         keyset.caps_f8:="keyFunc_getJSEvalString"
     if(!keyset.caps_f9)
-        keyset.caps_f9:="keyFunc_doNothing"
+        keyset.caps_f9:="keyFunc_restoreDesktopIcons"
     if(!keyset.caps_f10)
         keyset.caps_f10:="keyFunc_toggleAwake"
     if(!keyset.caps_f11)
-        keyset.caps_f11:="keyFunc_doNothing"
+        keyset.caps_f11:="keyFunc_cycleDesktopIcons"
     if(!keyset.caps_f12)
         keyset.caps_f12:="keyFunc_switchClipboard"
         
@@ -274,6 +274,8 @@ keySchemeInit_capslox(){
         keyset.caps_lalt_space:="keyFunc_doNothing"
     if(!keyset.caps_lalt_ralt)
         keyset.caps_lalt_ralt:="keyFunc_doNothing"
+    if(!keyset.caps_lalt_f9)
+        keyset.caps_lalt_f9:="keyFunc_saveDesktopIcons"
         
     ;--------------------window-------------------
     if(!keyset.caps_win_1)
@@ -439,11 +441,11 @@ keySchemeInit_capslockPlus(){
     if(!keyset.caps_f8)
         keyset.caps_f8:="keyFunc_getJSEvalString"
     if(!keyset.caps_f9)
-        keyset.caps_f9:="keyFunc_doNothing"
+        keyset.caps_f9:="keyFunc_restoreDesktopIcons"
     if(!keyset.caps_f10)
         keyset.caps_f10:="keyFunc_toggleAwake"
     if(!keyset.caps_f11)
-        keyset.caps_f11:="keyFunc_doNothing"
+        keyset.caps_f11:="keyFunc_cycleDesktopIcons"
     if(!keyset.caps_f12)
         keyset.caps_f12:="keyFunc_switchClipboard"
         
@@ -554,6 +556,8 @@ keySchemeInit_capslockPlus(){
         keyset.caps_lalt_space:="keyFunc_doNothing"
     if(!keyset.caps_lalt_ralt)
         keyset.caps_lalt_ralt:="keyFunc_doNothing"
+    if(!keyset.caps_lalt_f9)
+        keyset.caps_lalt_f9:="keyFunc_saveDesktopIcons"
         
 
         
