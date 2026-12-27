@@ -31,25 +31,34 @@ global awakeKeepSystem
 global awakeTrayMenuBuilt
 global awakeOsdHwnd
 global awakeReassertInterval
+global awakePowerReqHandle
+global awakePowerReqExecActive
 
 ; EXECUTION_STATE 标志位
 global AWKE_ES_CONTINUOUS
 global AWKE_ES_SYSTEM_REQUIRED
 global AWKE_ES_DISPLAY_REQUIRED
+; POWER_REQUEST_TYPE（现代待机 S0 下补充保活后台执行）
+global AWKE_POWER_REQUEST_EXECUTION_REQUIRED
 
 awake_init(){
     global awakeKeepDisplay, awakeKeepSystem, awakeTrayMenuBuilt, awakeOsdHwnd, awakeReassertInterval
+    global awakePowerReqHandle, awakePowerReqExecActive
     global AWKE_ES_CONTINUOUS, AWKE_ES_SYSTEM_REQUIRED, AWKE_ES_DISPLAY_REQUIRED
+    global AWKE_POWER_REQUEST_EXECUTION_REQUIRED
 
     awakeKeepDisplay:=false
     awakeKeepSystem:=false
     awakeTrayMenuBuilt:=false
     awakeOsdHwnd:=0
     awakeReassertInterval:=60000
+    awakePowerReqHandle:=0
+    awakePowerReqExecActive:=false
 
     AWKE_ES_CONTINUOUS:=0x80000000
     AWKE_ES_SYSTEM_REQUIRED:=0x00000001
     AWKE_ES_DISPLAY_REQUIRED:=0x00000002
+    AWKE_POWER_REQUEST_EXECUTION_REQUIRED:=3
 
     awake_readMode()
     SetTimer, awake_reassert, Off
@@ -252,6 +261,64 @@ awake_refreshSettings(){
     return
 }
 
+; S0 现代待机（Modern Standby）下，单独的 ES_SYSTEM_REQUIRED 会被系统忽略，
+; 通过 PowerCreateRequest + PowerRequestExecutionRequired 补充声明后台执行需求，
+; 让插电息屏后后台任务尽量不被挂起。按状态位去重，避免定时续期重复递增引用计数。
+awake_ensurePowerRequest(){
+    global awakePowerReqHandle
+    if(awakePowerReqHandle)
+        return awakePowerReqHandle
+
+    reasonText:="CapsLock+ keep awake"
+    VarSetCapacity(reasonBuf, (StrLen(reasonText) + 1) * 2, 0)
+    StrPut(reasonText, &reasonBuf, "UTF-16")
+
+    ; REASON_CONTEXT: Version(UInt=0), Flags(UInt=1 SIMPLE_STRING), SimpleReasonString(Ptr)
+    VarSetCapacity(reasonCtx, 48, 0)
+    NumPut(0, reasonCtx, 0, "UInt")
+    NumPut(1, reasonCtx, 4, "UInt")
+    NumPut(&reasonBuf, reasonCtx, 8, "Ptr")
+
+    hReq:=DllCall("kernel32\PowerCreateRequest", "Ptr", &reasonCtx, "Ptr")
+    if(!hReq || hReq = -1)
+        return 0
+    awakePowerReqHandle:=hReq
+    return awakePowerReqHandle
+}
+
+awake_syncExecutionRequest(enable){
+    global awakePowerReqHandle, awakePowerReqExecActive, AWKE_POWER_REQUEST_EXECUTION_REQUIRED
+    if(enable)
+    {
+        if(awakePowerReqExecActive)
+            return true
+        hReq:=awake_ensurePowerRequest()
+        if(!hReq)
+            return false
+        ok:=DllCall("kernel32\PowerSetRequest", "Ptr", hReq, "Int", AWKE_POWER_REQUEST_EXECUTION_REQUIRED, "Int")
+        if(ok)
+            awakePowerReqExecActive:=true
+        return ok ? true : false
+    }
+    if(awakePowerReqHandle && awakePowerReqExecActive)
+    {
+        DllCall("kernel32\PowerClearRequest", "Ptr", awakePowerReqHandle, "Int", AWKE_POWER_REQUEST_EXECUTION_REQUIRED, "Int")
+        awakePowerReqExecActive:=false
+    }
+    return true
+}
+
+awake_closePowerRequest(){
+    global awakePowerReqHandle, awakePowerReqExecActive
+    if(awakePowerReqHandle)
+    {
+        DllCall("kernel32\CloseHandle", "Ptr", awakePowerReqHandle, "Int")
+        awakePowerReqHandle:=0
+        awakePowerReqExecActive:=false
+    }
+    return
+}
+
 ; 向系统声明需求。重复调用是安全的：每次都整体重设本线程的状态。
 awake_apply(){
     global awakeKeepDisplay, awakeKeepSystem, awakeReassertInterval
@@ -264,6 +331,7 @@ awake_apply(){
         flags:=flags | AWKE_ES_DISPLAY_REQUIRED
 
     ok:=DllCall("SetThreadExecutionState", "UInt", flags, "UInt")
+    awake_syncExecutionRequest(awakeKeepSystem)
     ; 从睡眠 / 休眠恢复后状态可能被系统重置，定时重新声明一次兜底
     SetTimer, awake_reassert, % awakeReassertInterval
     return ok ? true : false
@@ -274,6 +342,7 @@ awake_release(){
     global AWKE_ES_CONTINUOUS
     SetTimer, awake_reassert, Off
     DllCall("SetThreadExecutionState", "UInt", AWKE_ES_CONTINUOUS, "UInt")
+    awake_syncExecutionRequest(false)
     return
 }
 
@@ -289,6 +358,7 @@ return
 awake_onExit(exitReason, exitCode){
     ; 进程退出时系统也会回收，这里显式清除一次，避免残留到下次拉起
     awake_release()
+    awake_closePowerRequest()
     return
 }
 
@@ -341,12 +411,18 @@ awake_showHint(){
             sub:="PC stays awake, display may still sleep · " . hotkey
         }
     }
-    awake_osdShow(title, sub, active)
+    if(!active)
+        mode:="off"
+    else if(awakeKeepDisplay)
+        mode:="display"
+    else
+        mode:="system"
+    awake_osdShow(title, sub, mode)
     return
 }
 
-awake_osdShow(title, sub, isOn){
-    global awakeOsdHwnd, awakeOsdTitleHwnd, awakeOsdSubHwnd
+awake_osdShow(title, sub, mode){
+    global awakeOsdHwnd, awakeOsdIconHwnd, awakeOsdTitleHwnd, awakeOsdSubHwnd
 
     if(!awakeOsdHwnd || !DllCall("IsWindow", "Ptr", awakeOsdHwnd))
         awake_osdInit()
@@ -357,14 +433,52 @@ awake_osdShow(title, sub, isOn){
         return
     }
 
-    ; 刷新控件内容，避免每次切换都重建窗口
-    barColor:=isOn ? "4CD07D" : "6B6480"
+    ; 三档配色与图标区分：
+    ;   display（屏幕常亮+防睡眠）：暖琥珀金 + ☀ ⚡（双图标）
+    ;   system （仅防系统睡眠）  ：清翠绿   + ⚡
+    ;   off    （已关闭）        ：中性灰   + ✕
+    if(mode="display")
+    {
+        bgColor:="2B2112"
+        barColor:="FFB020"
+        titleColor:="FFE082"
+        subColor:="D6C3A3"
+        icon:=Chr(0x2600) . " " . Chr(0x26A1) ; ☀ ⚡
+    }
+    else if(mode="system")
+    {
+        bgColor:="122920"
+        barColor:="3AD680"
+        titleColor:="A7F3D0"
+        subColor:="9CC9B5"
+        icon:=Chr(0x26A1) ; ⚡
+    }
+    else
+    {
+        bgColor:="22202A"
+        barColor:="8A8499"
+        titleColor:="E2DFEB"
+        subColor:="A39EB0"
+        icon:=Chr(0x2715) ; ✕
+    }
+
+    ; 刷新控件内容与配色，避免每次切换都重建窗口
+    Gui, AwakeOsd:Color, %bgColor%
+    GuiControl, AwakeOsd:+Background%bgColor% +c%barColor%, AwakeOsdBar
+    Gui, AwakeOsd:Font, s18 w400 c%barColor%, Segoe UI Symbol
+    GuiControl, AwakeOsd:Font, AwakeOsdIcon
+    Gui, AwakeOsd:Font, s12 w600 c%titleColor%, Microsoft YaHei UI
+    GuiControl, AwakeOsd:Font, AwakeOsdTitle
+    Gui, AwakeOsd:Font, s9 w400 c%subColor%, Microsoft YaHei UI
+    GuiControl, AwakeOsd:Font, AwakeOsdSub
+
+    GuiControl, AwakeOsd:, AwakeOsdIcon, %icon%
     GuiControl, AwakeOsd:, AwakeOsdTitle, %title%
     GuiControl, AwakeOsd:, AwakeOsdSub, %sub%
-    GuiControl, AwakeOsd:+c%barColor%, AwakeOsdBar
 
-    ; 先量出两行文字的真实像素尺寸，再据此排版。
+    ; 先量出图标和两行文字的真实像素尺寸，再据此排版。
     ; 不能写死行高：200% 缩放下 12pt 实际高 32px，写死 26px 就会两行叠在一起。
+    awake_textSize(awake_osdFontHandle(awakeOsdIconHwnd), icon, iconW, iconH)
     awake_textSize(awake_osdFontHandle(awakeOsdTitleHwnd), title, titleW, titleH)
     awake_textSize(awake_osdFontHandle(awakeOsdSubHwnd), sub, subW, subH)
     if(titleH<8)
@@ -375,18 +489,25 @@ awake_osdShow(title, sub, isOn){
         subH:=14
     if(subW<8)
         subW:=60
+    if(iconH<8)
+        iconH:=Round(titleH*1.2)
+    if(iconW<8)
+        iconW:=Round(titleH*1.2)
 
     ; 用标题字高当排版基准，padding 跟着 DPI 一起放大
     em:=titleH
-    padX:=Round(em*0.55)
-    barW:=Round(em*0.14)
-    if(barW<3)
-        barW:=3
-    textX:=padX+barW+Round(em*0.55)
+    padX:=Round(em*0.50)
+    barW:=Round(em*0.20)
+    if(barW<4)
+        barW:=4
+    iconBoxW:=iconW+Round(em*0.20)
+    iconX:=padX+barW+Round(em*0.42)
+    textX:=iconX+iconBoxW+Round(em*0.36)
     rightPad:=Round(em*0.7)
-    titleY:=Round(em*0.34)
+    titleY:=Round(em*0.38)
     subY:=titleY+titleH+Round(em*0.30)
     barH:=subY+subH-titleY
+    iconY:=titleY+Round((barH-iconH)/2)
 
     contentW:=titleW > subW ? titleW : subW
     textW:=contentW+Round(em*0.2)                ; 留一点余量，免得最后一个字被削
@@ -425,6 +546,7 @@ awake_osdShow(title, sub, isOn){
 
     ; 位置与尺寸都按实测结果设置，控件和窗口同步
     GuiControl, AwakeOsd:MoveDraw, AwakeOsdBar, x%padX% y%titleY% w%barW% h%barH%
+    GuiControl, AwakeOsd:MoveDraw, AwakeOsdIcon, x%iconX% y%iconY% w%iconBoxW% h%iconH%
     GuiControl, AwakeOsd:MoveDraw, AwakeOsdTitle, x%textX% y%titleY% w%textW% h%titleH%
     GuiControl, AwakeOsd:MoveDraw, AwakeOsdSub, x%textX% y%subY% w%textW% h%subH%
 
@@ -471,21 +593,24 @@ awake_textSize(hFont, text, byref w, byref h){
 
 awake_osdInit(){
     ; AHK v1 要求 Gui Add 的 v 变量在函数内必须是 global/static，否则弹错
-    global awakeOsdHwnd, AwakeOsdBar, AwakeOsdTitle, AwakeOsdSub
-    global awakeOsdTitleHwnd, awakeOsdSubHwnd
+    global awakeOsdHwnd, AwakeOsdBar, AwakeOsdIcon, AwakeOsdTitle, AwakeOsdSub
+    global awakeOsdIconHwnd, awakeOsdTitleHwnd, awakeOsdSubHwnd
     awakeOsdHwnd:=0
+    awakeOsdIconHwnd:=0
     awakeOsdTitleHwnd:=0
     awakeOsdSubHwnd:=0
     Gui, AwakeOsd:New, +AlwaysOnTop -Caption +ToolWindow +E0x20 -DPIScale +HwndawakeOsdHwnd
     if(!awakeOsdHwnd)
         return
-    Gui, AwakeOsd:Color, 241633
+    Gui, AwakeOsd:Color, 22202A
     ; 位置和尺寸都由 awake_osdShow() 按实测文字重新计算，这里只建控件
-    Gui, AwakeOsd:Add, Progress, vAwakeOsdBar x20 y14 w4 h40 Background3D2A55 c4CD07D Disabled, 100
+    Gui, AwakeOsd:Add, Progress, vAwakeOsdBar x20 y14 w4 h40 Background22202A c8A8499 Disabled, 100
+    Gui, AwakeOsd:Font, s18 w400 c8A8499, Segoe UI Symbol
+    Gui, AwakeOsd:Add, Text, vAwakeOsdIcon x32 y14 w32 h32 +0x201 BackgroundTrans +HwndawakeOsdIconHwnd
     Gui, AwakeOsd:Font, s12 w600 cFFFFFF, Microsoft YaHei UI
-    Gui, AwakeOsd:Add, Text, vAwakeOsdTitle x36 y12 w600 +0x200 BackgroundTrans +HwndawakeOsdTitleHwnd
+    Gui, AwakeOsd:Add, Text, vAwakeOsdTitle x70 y12 w600 +0x200 BackgroundTrans +HwndawakeOsdTitleHwnd
     Gui, AwakeOsd:Font, s9 w400 cB8B2CC, Microsoft YaHei UI
-    Gui, AwakeOsd:Add, Text, vAwakeOsdSub x36 y50 w600 +0x200 BackgroundTrans +HwndawakeOsdSubHwnd
+    Gui, AwakeOsd:Add, Text, vAwakeOsdSub x70 y50 w600 +0x200 BackgroundTrans +HwndawakeOsdSubHwnd
     ; 半透明必须等到窗口真正显示之后再加：窗口还没显示时 WinSet 会直接报错，
     ; 而调用方（热键分支的 try）会把错误吞掉，首次按键就整个提示都不弹。见 awake_osdShow()。
     return
